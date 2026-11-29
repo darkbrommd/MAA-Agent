@@ -4,6 +4,8 @@
   <p>查看 MAA 计划与运行状态，接收异常提醒、每日日报和可选的 AI 分析。</p>
 
   [![CI](https://github.com/darkbrommd/MAA-Agent/actions/workflows/ci.yml/badge.svg)](https://github.com/darkbrommd/MAA-Agent/actions/workflows/ci.yml)
+  ![Release](https://img.shields.io/github/v/release/darkbrommd/MAA-Agent)
+  ![Platform](https://img.shields.io/badge/Platform-Windows-blue)
 
   [下载最新版](https://github.com/darkbrommd/MAA-Agent/releases/latest) · [MAA 官网](https://maa.plus/) · [完整说明](docs/README_FULL.md) · [English](docs/README_EN.md)
 </div>
