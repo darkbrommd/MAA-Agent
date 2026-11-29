@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 
 HEADER_HEIGHT = 42
+HEADER_ACTION_HEIGHT = 36
 
 
 class PageHeader(QWidget):
@@ -18,16 +19,17 @@ class PageHeader(QWidget):
         self.layout.setSpacing(8)
         self.title = QLabel(title)
         self.title.setObjectName("PageTitle")
-        self._normalize(self.title)
-        self.layout.addWidget(self.title)
+        self.title.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
+        self.layout.addWidget(self.title, 0, Qt.AlignmentFlag.AlignBottom)
         self.layout.addStretch(1)
 
     def add_action(self, widget: QWidget) -> None:
         self._normalize(widget)
-        self.layout.addWidget(widget)
+        self.layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignBottom)
 
     @staticmethod
     def _normalize(widget: QWidget) -> None:
-        widget.setFixedHeight(HEADER_HEIGHT)
         if isinstance(widget, QLabel):
-            widget.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            widget.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
+        else:
+            widget.setFixedHeight(HEADER_ACTION_HEIGHT)

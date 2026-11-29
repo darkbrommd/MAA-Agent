@@ -28,6 +28,7 @@ from gui.services.process_service import ProcessService, ProcessSnapshot
 from gui.state.app_state import AppState
 from gui.state.refresh_manager import RefreshManager
 from gui.themes.tokens import load_stylesheet
+from gui.windows_titlebar import apply_windows_titlebar_theme
 
 
 class _PlaceholderPage(QWidget):
@@ -165,6 +166,7 @@ class MainWindow(QMainWindow):
     def _apply_theme(self, theme: str) -> None:
         self._theme = theme
         self.setStyleSheet(load_stylesheet(theme))
+        apply_windows_titlebar_theme(self, theme)
         self.navigation.set_theme(theme)
         for page in self._pages.values():
             setter = getattr(page, "set_theme", None)
@@ -220,6 +222,7 @@ class MainWindow(QMainWindow):
     def showEvent(self, event) -> None:
         self._set_refresh_visibility(True)
         super().showEvent(event)
+        apply_windows_titlebar_theme(self, self._theme)
 
     def hideEvent(self, event) -> None:
         self._set_refresh_visibility(False)

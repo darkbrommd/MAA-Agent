@@ -45,7 +45,9 @@ QLabel#StatusPill[status="error"] {{ background: {failure_card}; color: {danger}
 QLabel#UptimePill {{ background: {card}; color: {muted}; border: 1px solid {border}; border-radius: 10px; padding: 6px 10px; font-family: "Segoe UI", "Microsoft YaHei UI"; }}
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit {{ background: {card}; border: 1px solid {border}; border-radius: 7px; padding: 6px 8px; }}
 QComboBox {{ padding-right: 30px; }}
+QComboBox#TimeComboBox {{ padding-right: 8px; }}
 QComboBox::drop-down {{ border: 0; width: 26px; }}
+QComboBox#TimeComboBox::drop-down {{ width: 22px; }}
 QComboBox::down-arrow {{ image: url("{combo_arrow}"); width: 12px; height: 12px; }}
 QFrame#MetricCard {{ min-height: 88px; }}
 QProgressBar#MetricProgress {{ background: {disabled_background}; color: {text}; border: 1px solid {border}; border-radius: 6px; text-align: center; font-family: "Segoe UI"; font-weight: 700; }}

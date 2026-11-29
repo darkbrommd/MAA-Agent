@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import subprocess
@@ -23,14 +24,26 @@ if str(APP_DIR) not in sys.path:
 
 from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, QPoint, QPointF, QRect, QRectF, QThreadPool, Qt, Signal
 from PySide6.QtGui import QIcon, QImage, QPainter, QWheelEvent
-from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QStyle,
+    QStyleOptionComboBox,
+    QVBoxLayout,
+    QWidget,
+)
 
 from gui.components.resource_chart import ResourceChart
-from gui.components.date_picker import DatePicker
+from gui.components.date_picker import DATE_NAV_SPACING, DatePicker
 from gui.components.dialogs import ResourceDetailDialog, ScheduleErrorDialog
-from gui.components.page_header import HEADER_HEIGHT
+from gui.components.page_header import HEADER_ACTION_HEIGHT, HEADER_HEIGHT
 from gui.components.responsive_layout import responsive_card_rect
 from gui.components.timeline_delegate import TimelineDelegate, compute_card_layout, compute_day_navigation_layout
+from gui.components.time_picker import TIME_COMBO_WIDTH
 from gui.components.toggle_switch import ToggleSwitch
 from gui.main_window import MainWindow
 from gui.first_run_wizard import FirstRunWizard, needs_first_run
@@ -39,8 +52,18 @@ from gui.pages.dashboard import DashboardPage
 from gui.pages.news import NewsPage, format_news_body_html, format_update_time
 from gui.pages.logs import LogsPage
 from gui.models.schedule_model import ScheduleModel, schedule_row_key
-from gui.pages.resources import _WhitelistSaveWorker
-from gui.pages.schedule import SchedulePage, _OverrideWorker
+from gui.pages.resources import (
+    ResourcesPage,
+    _WhitelistSaveWorker,
+)
+from gui.pages.schedule import (
+    SCHEDULE_HEADER_TO_NAV_GAP,
+    SCHEDULE_NAV_TO_OPTIONS_GAP,
+    SCHEDULE_OPTIONS_TO_LIST_GAP,
+    SCHEDULE_OPTION_HEIGHT,
+    SchedulePage,
+    _OverrideWorker,
+)
 from gui.resource_paths import resource_path
 from gui.services.dashboard_service import DashboardSnapshot, dashboard_source_signature, load_dashboard_snapshot
 from gui.services.config_service import atomic_save_config_file
@@ -61,6 +84,8 @@ from notification_samples import SAMPLES_BY_LABEL
 from gui.state.refresh_manager import RefreshManager
 from gui.state.app_state import AppState
 from gui.themes.tokens import DARK, LIGHT, load_stylesheet
+from gui import windows_titlebar
+from gui.windows_titlebar import apply_windows_titlebar_theme
 
 
 class _FakeTray(QObject):
@@ -102,6 +127,45 @@ class GuiV2Tests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_resource_header_survives_late_theme_and_first_show(self):
+        # MainWindow constructs this page before adding it to the styled stack.
+        # A pre-parenting sizeHint must not become a permanent height limit.
+        with tempfile.TemporaryDirectory() as temporary, patch.object(ResourcesPage, "_load_whitelist", lambda self: None):
+            host = QWidget()
+            host.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+            layout = QVBoxLayout(host)
+            layout.setContentsMargins(0, 0, 0, 0)
+            page = ResourcesPage(Path(temporary), {})
+            host.setStyleSheet(load_stylesheet("dark"))
+            layout.addWidget(page)
+            host.resize(1080, 700)
+            host.show()
+            try:
+                for theme in ("dark", "light"):
+                    host.setStyleSheet(load_stylesheet(theme))
+                    for segment in (None, 1, 0):
+                        if segment is not None:
+                            page._switch_segment(segment)
+                        process_events(30)
+                        widgets = [page.history_button, page.whitelist_button]
+                        if segment != 1:
+                            widgets += [page.date_picker.button, page.previous_day_button,
+                                        page.today_button, page.summary, page.uptime_label]
+                        for widget in widgets:
+                            with self.subTest(theme=theme, segment=segment, text=widget.text()):
+                                self.assertGreaterEqual(widget.height(), widget.minimumSizeHint().height())
+                                ancestor = widget.parentWidget()
+                                while ancestor is not host:
+                                    rect = QRect(widget.mapTo(ancestor, QPoint(0, 0)), widget.size())
+                                    self.assertTrue(ancestor.rect().contains(rect),
+                                                    f"{widget.text()} clipped by ancestor: {rect}, {ancestor.rect()}")
+                                    ancestor = ancestor.parentWidget()
+                        if segment != 1:
+                            self.assertEqual(page.uptime_label.mapTo(page, page.uptime_label.rect().bottomLeft()).y(),
+                                             page.summary.mapTo(page, page.summary.rect().bottomLeft()).y())
+            finally:
+                host.close()
+
     def test_date_picker_keeps_month_markers_and_requests_visible_month(self):
         picker = DatePicker(date(2026, 11, 26))
         markers = {date(2026, 11, 25): "warning", date(2026, 11, 26): "normal"}
@@ -132,6 +196,49 @@ class GuiV2Tests(unittest.TestCase):
             self.assertNotIn("QWidget {\n    background:", stylesheet)
             self.assertNotIn("{background}", stylesheet)
         self.assertTrue(resource_path("assets", "icons", "calendar.svg").is_file())
+
+    def test_native_windows_titlebar_tracks_the_app_theme(self):
+        class FakeDwm:
+            def __init__(self):
+                self.calls = []
+
+            def DwmSetWindowAttribute(self, hwnd, attribute, pointer, size):
+                self.calls.append(
+                    (
+                        hwnd.value,
+                        attribute.value,
+                        ctypes.cast(pointer, ctypes.POINTER(ctypes.c_uint)).contents.value,
+                        size.value,
+                    )
+                )
+                return 0
+
+        class DummyWindow:
+            @staticmethod
+            def winId():
+                return 1234
+
+        fake_dwm = FakeDwm()
+        fake_windll = SimpleNamespace(dwmapi=fake_dwm)
+        with (
+            patch.object(windows_titlebar.sys, "platform", "win32"),
+            patch.object(windows_titlebar.ctypes, "windll", fake_windll, create=True),
+        ):
+            self.assertTrue(apply_windows_titlebar_theme(DummyWindow(), "dark"))
+            self.assertEqual([call[1] for call in fake_dwm.calls], [20, 35, 36])
+            self.assertEqual(fake_dwm.calls[0][2], 1)
+            self.assertNotEqual(fake_dwm.calls[1][2], 0xFFFFFFFF)
+            self.assertNotEqual(fake_dwm.calls[2][2], 0xFFFFFFFF)
+
+            fake_dwm.calls.clear()
+            self.assertTrue(apply_windows_titlebar_theme(DummyWindow(), "light"))
+            self.assertEqual([call[1] for call in fake_dwm.calls], [20, 35, 36])
+            self.assertEqual(fake_dwm.calls[0][2], 0)
+            self.assertEqual(fake_dwm.calls[1][2:], (0xFFFFFFFF, ctypes.sizeof(ctypes.c_uint)))
+            self.assertEqual(fake_dwm.calls[2][2:], (0xFFFFFFFF, ctypes.sizeof(ctypes.c_uint)))
+
+        with patch.object(windows_titlebar.sys, "platform", "linux"):
+            self.assertFalse(apply_windows_titlebar_theme(DummyWindow(), "dark"))
 
     def test_application_icon_exposes_native_windows_sizes(self):
         icon = QIcon(str(ROOT / "assets" / "app_icon.ico"))
@@ -282,6 +389,11 @@ class GuiV2Tests(unittest.TestCase):
             self.assertIn("代理连接异常时提醒我", visible_copy)
             self.assertNotIn("网络检查失败", visible_copy)
             self.assertTrue(any(label.text() == "版本 2.0.0" for label in page.findChildren(QLabel)))
+            self.assertIn("Taylor Yu（@darkbrommd）", visible_copy)
+            self.assertIn("MAA Agent 是独立的 MAA 配套工具", visible_copy)
+            self.assertNotIn("正在试用的新界面", visible_copy)
+            self.assertTrue(all(picker.hour.width() == TIME_COMBO_WIDTH for picker in page._time_pickers.values()))
+            self.assertTrue(all(picker.minute.width() == TIME_COMBO_WIDTH for picker in page._time_pickers.values()))
             first_news_row = page._news_time_rows[0][0]
             page._remove_news_time(first_news_row)
             page._add_news_time("06:30")
@@ -813,8 +925,12 @@ class GuiV2Tests(unittest.TestCase):
 
     def test_news_model_and_page_keep_selected_cid_when_rows_refresh(self):
         model = NewsModel()
-        model.set_rows(({"cid": "one"}, {"cid": "two"}))
+        model.set_rows((
+            {"cid": "one", "title": "第一条公告", "display_time": "11月28日"},
+            {"cid": "two", "title": "第二条公告", "display_time": "11月29日"},
+        ))
         self.assertEqual(model.row_for_cid("two"), 1)
+        self.assertEqual(model.data(model.index(0, 0)), "第一条公告\n11月28日")
         with tempfile.TemporaryDirectory() as temporary:
             base_dir = Path(temporary)
             (base_dir / "config").mkdir()
@@ -875,12 +991,25 @@ class GuiV2Tests(unittest.TestCase):
             when = datetime(2026, 11, 26, 4, 0)
             rows = (
                 {"label": "MAA1", "display_label": "主号（MAA1）", "datetime": when, "state": "running", "status_title": "正在进行", "status_detail": "当前：任务队列", "show_date_header": True},
-                {"label": "MAA2", "display_label": "副号（MAA2）", "datetime": when + timedelta(hours=2), "state": "future", "status_title": "等待运行", "status_detail": "已加入后续监测", "show_date_header": False},
+                {"label": "MAA2", "display_label": "副号（MAA2）", "datetime": when + timedelta(hours=2), "state": "future", "status_title": "等待运行", "status_detail": "到点后会提醒", "show_date_header": False},
             )
+            page.resize(1200, 700)
+            page.show()
             page._apply_dashboard(DashboardSnapshot(rows, (), when.date()))
+            process_events(50)
+            page.resize(848, 650)
+            page.main_splitter.setSizes([350, 490])
+            process_events(100)
             self.assertEqual(page.schedule_list.count(), 3)
             self.assertEqual(page.schedule_list.item(0).sizeHint().height(), 34)
             self.assertEqual(page.schedule_list.item(1).sizeHint().height(), 88)
+            self.assertFalse(any("到点后会提醒" in label.text() for label in page.findChildren(QLabel)))
+            self.assertTrue(any(label.text() == "等待运行" for label in page.findChildren(QLabel)))
+            card_widths = [
+                page.schedule_list.itemWidget(page.schedule_list.item(index)).width()
+                for index in range(page.schedule_list.count())
+            ]
+            self.assertTrue(all(width <= page.schedule_list.viewport().width() for width in card_widths))
             page.close()
 
     def test_dashboard_snapshot_keeps_recently_due_occurrence(self):
@@ -1014,16 +1143,64 @@ class GuiV2Tests(unittest.TestCase):
             window.show()
             process_events(80)
             schedule_title = next(label for label in schedule.findChildren(QLabel) if label.objectName() == "PageTitle")
-            self.assertAlmostEqual(schedule_title.geometry().bottom(), schedule.day_start_apply.geometry().bottom(), delta=2)
             schedule_header_children = schedule.header.findChildren(
                 QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly
             )
-            self.assertTrue(schedule_header_children)
-            self.assertEqual({widget.height() for widget in schedule_header_children}, {HEADER_HEIGHT})
-            self.assertEqual(
-                {widget.geometry().center().y() for widget in schedule_header_children},
-                {(HEADER_HEIGHT - 1) // 2},
+            self.assertEqual(schedule_header_children, [schedule.header.title])
+            self.assertEqual(schedule.schedule_options.height(), SCHEDULE_OPTION_HEIGHT)
+            self.assertEqual(schedule.day_start_apply.height(), SCHEDULE_OPTION_HEIGHT)
+            self.assertEqual(schedule.day_start_picker.height(), SCHEDULE_OPTION_HEIGHT)
+            self.assertEqual(schedule.day_start_picker.hour.width(), TIME_COMBO_WIDTH)
+            combo_option = QStyleOptionComboBox()
+            schedule.day_start_picker.hour.initStyleOption(combo_option)
+            combo_text_rect = schedule.day_start_picker.hour.style().subControlRect(
+                QStyle.ComplexControl.CC_ComboBox,
+                combo_option,
+                QStyle.SubControl.SC_ComboBoxEditField,
+                schedule.day_start_picker.hour,
             )
+            combo_text_width = schedule.day_start_picker.hour.fontMetrics().horizontalAdvance(
+                schedule.day_start_picker.hour.currentText()
+            )
+            self.assertGreaterEqual(combo_text_rect.width(), combo_text_width + 2)
+            combo_arrow_rect = schedule.day_start_picker.hour.style().subControlRect(
+                QStyle.ComplexControl.CC_ComboBox,
+                combo_option,
+                QStyle.SubControl.SC_ComboBoxArrow,
+                schedule.day_start_picker.hour,
+            )
+            self.assertEqual(combo_arrow_rect.width(), 22)
+            widest_time_text = max(
+                schedule.day_start_picker.hour.fontMetrics().horizontalAdvance(text)
+                for picker in (schedule.day_start_picker.hour, schedule.day_start_picker.minute)
+                for text in (picker.itemText(index) for index in range(picker.count()))
+            )
+            self.assertGreaterEqual(combo_text_rect.width(), widest_time_text + 2)
+            self.assertEqual(
+                schedule.date_navigation.geometry().top() - schedule.header.geometry().bottom() - 1,
+                SCHEDULE_HEADER_TO_NAV_GAP,
+            )
+            self.assertEqual(
+                schedule.schedule_options.geometry().top() - schedule.date_navigation.geometry().bottom() - 1,
+                SCHEDULE_NAV_TO_OPTIONS_GAP,
+            )
+            self.assertEqual(
+                schedule.list_view.geometry().top() - schedule.schedule_options.geometry().bottom() - 1,
+                SCHEDULE_OPTIONS_TO_LIST_GAP,
+            )
+            self.assertEqual(
+                {
+                    schedule.hint.geometry().center().y(),
+                    schedule.day_start_label.geometry().center().y(),
+                    schedule.day_start_picker.geometry().center().y(),
+                    schedule.day_start_end_label.geometry().center().y(),
+                    schedule.day_start_apply.geometry().center().y(),
+                },
+                {(schedule.schedule_options.height() - 1) // 2},
+            )
+            self.assertGreater(schedule.schedule_options.geometry().top(), schedule.date_picker.geometry().bottom())
+            self.assertLess(schedule.schedule_options.geometry().bottom(), schedule.list_view.geometry().top())
+            expanded_collapse_x = window.navigation.collapse_button.geometry().x()
             self.assertGreater(
                 window.navigation.collapse_button.geometry().top(),
                 window.navigation.product.geometry().bottom(),
@@ -1031,25 +1208,98 @@ class GuiV2Tests(unittest.TestCase):
             self.assertFalse(any(label.text().startswith("v2.0") for label in window.navigation.findChildren(QLabel)))
             window.navigation._toggle_collapsed()
             self.assertEqual(window.navigation.width(), 68)
+            self.assertEqual(window.navigation.collapse_button.geometry().x(), expanded_collapse_x)
             window.navigation._toggle_collapsed()
             self.assertEqual(window.navigation.width(), 192)
+            self.assertEqual(window.navigation.collapse_button.geometry().x(), expanded_collapse_x)
             window.show_page("resources")
             resources = window._pages["resources"]
+            self.assertEqual(resources.layout().contentsMargins().top(), 20)
             resource_title = next(label for label in resources.findChildren(QLabel) if label.objectName() == "PageTitle")
             resource_history = next(button for button in resources.findChildren(QPushButton) if button.text() == "历史趋势")
-            self.assertAlmostEqual(resource_title.geometry().bottom(), resource_history.geometry().bottom(), delta=2)
-            self.assertEqual(resource_title.height(), HEADER_HEIGHT)
-            self.assertEqual(resource_history.height(), HEADER_HEIGHT)
+            self.assertLess(resource_title.height(), HEADER_ACTION_HEIGHT)
+            self.assertEqual(resource_history.height(), HEADER_ACTION_HEIGHT)
+            resource_header_children = resources.header.findChildren(
+                QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly
+            )
+            self.assertEqual(resource_header_children, [resources.header.title, resources.history_button, resources.whitelist_button])
+
+            def page_top(widget):
+                return widget.mapTo(resources, widget.rect().topLeft()).y()
+
+            def page_bottom(widget):
+                return widget.mapTo(resources, widget.rect().bottomLeft()).y()
+
+            def page_right(widget):
+                return widget.mapTo(resources, widget.rect().topRight()).x()
+
+            self.assertTrue(resources.history_button.isCheckable())
+            self.assertTrue(resources.history_button.isChecked())
+            self.assertFalse(resources.whitelist_button.isChecked())
+            self.assertEqual(resources.history_button.width(), resources.history_button.sizeHint().width())
+            self.assertEqual(resources.whitelist_button.width(), resources.whitelist_button.sizeHint().width())
+            self.assertEqual(page_right(resources.whitelist_button), page_right(resources.uptime_label))
+            self.assertEqual(page_bottom(resources.history_button), page_bottom(resources.header))
+            self.assertGreater(page_top(resources.uptime_label), page_bottom(resources.history_button))
+            self.assertEqual(page_bottom(resources.uptime_label), page_bottom(resources.summary))
+            self.assertGreater(page_top(resources.summary), page_bottom(resources.date_picker))
+            self.assertEqual(
+                page_top(resources.history_splitter) - page_bottom(resources.summary) - 1,
+                6,
+            )
+            schedule_navigation = (
+                schedule.previous_day_button,
+                schedule.date_picker,
+                schedule.next_day_button,
+                schedule.today_button,
+            )
+            resource_navigation = (
+                resources.previous_day_button,
+                resources.date_picker,
+                resources.next_day_button,
+                resources.today_button,
+            )
+            self.assertEqual(
+                [widget.width() for widget in resource_navigation],
+                [widget.width() for widget in schedule_navigation],
+            )
+            for widgets in (schedule_navigation, resource_navigation):
+                self.assertEqual(
+                    [widgets[index + 1].x() - widgets[index].geometry().right() - 1 for index in range(3)],
+                    [DATE_NAV_SPACING] * 3,
+                )
             self.assertEqual(schedule.list_view.horizontalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             self.assertEqual(resources.anomalies.horizontalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             self.assertEqual(resources.history_splitter.count(), 2)
             with patch("gui.pages.resources.time.monotonic", return_value=90061):
                 resources.refresh_uptime()
-            self.assertEqual(resources.uptime_label.text(), "系统已运行 · 1天 01:01:01")
+            self.assertEqual(resources.uptime_label.text(), "系统已运行 · 1天 1小时 1分钟 1秒")
             self.assertFalse(hasattr(resources, "day_label"))
+            resources._switch_segment(1)
+            process_events(20)
+            self.assertFalse(resources.history_controls.isVisible())
+            self.assertFalse(resources.uptime_label.isVisible())
+            self.assertEqual(resources.header.height(), HEADER_HEIGHT)
+            resources._switch_segment(0)
+            process_events(20)
+            self.assertTrue(resources.history_controls.isVisible())
+            self.assertTrue(resources.uptime_label.isVisible())
+            self.assertEqual(page_bottom(resources.uptime_label), page_bottom(resources.summary))
             chosen = date(2026, 11, 20)
             resources.request_day(chosen)
             self.assertEqual(resources.date_picker.date(), chosen)
+            resources._whitelist_rows = [{
+                "name": "测试程序", "process_name": "Test.exe", "path": "", "enabled": True,
+            }]
+            resources._render_whitelist()
+            self.assertEqual(len(resources._whitelist_switches), 1)
+            self.assertFalse(any(button.text() == "启用 / 停用" for button in resources.findChildren(QPushButton)))
+            with patch.object(resources, "_save_whitelist") as save_whitelist:
+                whitelist_switch = resources._whitelist_switches[0]
+                whitelist_switch.setChecked(False, animate=False)
+                whitelist_switch.toggled.emit(False)
+                self.assertFalse(resources._whitelist_rows[0]["enabled"])
+                save_whitelist.assert_called_once()
             window.show_page("schedule")
             window.show_page("resources")
             self.assertIs(window._pages["schedule"], schedule)
@@ -1061,15 +1311,37 @@ class GuiV2Tests(unittest.TestCase):
             self.assertEqual(dashboard.log_view.lineWrapMode(), QPlainTextEdit.LineWrapMode.WidgetWidth)
             self.assertIsNotNone(dashboard.log_mode.menu())
             self.assertEqual(dashboard.log_mode.objectName(), "MenuButton")
+            self.assertEqual(dashboard.clear_home_log.text(), "清除首页日志")
+            self.assertTrue(dashboard.log_panel.isAncestorOf(dashboard.clear_home_log))
+            window.resize(1040, 700)
+            dashboard.main_splitter.setSizes([1, 9999])
+            process_events(50)
+            splitter_sizes = dashboard.main_splitter.sizes()
+            self.assertGreaterEqual(splitter_sizes[0], 350)
+            self.assertGreaterEqual(splitter_sizes[1], 400)
             self.assertGreaterEqual(len(dashboard.findChildren(QLabel, "StatusPill")), 2)
             window.show_page("news")
             process_events(50)
             news_page = window._pages["news"]
             news_title = next(label for label in news_page.findChildren(QLabel) if label.objectName() == "PageTitle")
             news_refresh = next(button for button in news_page.findChildren(QPushButton) if button.text() == "检查新公告")
-            self.assertAlmostEqual(news_title.geometry().bottom(), news_refresh.geometry().bottom(), delta=2)
-            self.assertEqual(news_title.height(), HEADER_HEIGHT)
-            self.assertEqual(news_refresh.height(), HEADER_HEIGHT)
+            news_header_children = news_page.header.findChildren(
+                QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly
+            )
+            self.assertEqual(news_header_children, [news_page.header.title])
+            self.assertLess(news_title.height(), HEADER_ACTION_HEIGHT)
+            self.assertEqual(news_refresh.height(), HEADER_ACTION_HEIGHT)
+            self.assertEqual(news_page.action_row.height(), HEADER_ACTION_HEIGHT)
+            self.assertEqual(
+                {
+                    news_page.status.geometry().center().y(),
+                    news_page.incremental.geometry().center().y(),
+                    news_page.full.geometry().center().y(),
+                },
+                {(news_page.action_row.height() - 1) // 2},
+            )
+            self.assertGreater(news_page.action_row.geometry().top(), news_page.header.geometry().bottom())
+            self.assertGreater(news_page.splitter.geometry().top(), news_page.action_row.geometry().bottom())
             self.assertTrue(window.status_bar.isHidden())
             window.show_page("logs")
             self.assertIsInstance(window._pages["dashboard"], DashboardPage)

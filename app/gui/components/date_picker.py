@@ -17,6 +17,9 @@ from PySide6.QtWidgets import (
 )
 
 
+DATE_NAV_SPACING = 10
+
+
 class _CalendarDayButton(QPushButton):
     _COLORS = {"warning": "#E3B341", "normal": "#38B880", "none": "#6E7681"}
 

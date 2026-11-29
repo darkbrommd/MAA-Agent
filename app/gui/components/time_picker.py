@@ -6,6 +6,9 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QWidget
 
 
+TIME_COMBO_WIDTH = 70
+
+
 class NoWheelComboBox(QComboBox):
     def wheelEvent(self, event) -> None:
         if not self.hasFocus():
@@ -23,9 +26,13 @@ class TimePicker(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
         self.hour = NoWheelComboBox()
+        self.hour.setObjectName("TimeComboBox")
         self.hour.addItems([f"{number:02d}" for number in range(25)])
+        self.hour.setFixedWidth(TIME_COMBO_WIDTH)
         self.minute = NoWheelComboBox()
+        self.minute.setObjectName("TimeComboBox")
         self.minute.addItems([f"{number:02d}" for number in range(60)])
+        self.minute.setFixedWidth(TIME_COMBO_WIDTH)
         self.hour_label = QLabel("时")
         self.minute_label = QLabel("分")
         for label in (self.hour_label, self.minute_label):

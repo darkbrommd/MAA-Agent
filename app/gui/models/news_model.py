@@ -20,7 +20,7 @@ class NewsModel(QAbstractListModel):
         if role == self.ItemRole:
             return item
         if role == Qt.ItemDataRole.DisplayRole:
-            return f"{item.get('display_time') or '时间未知'}\n{item.get('title') or '官网公告'}"
+            return f"{item.get('title') or '官网公告'}\n{item.get('display_time') or '时间未知'}"
         if role == Qt.ItemDataRole.ToolTipRole:
             return item.get("brief") or item.get("title") or "官网公告"
         return None

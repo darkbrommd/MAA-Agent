@@ -54,7 +54,7 @@ class NavigationRail(QFrame):
         layout.addLayout(product_row)
 
         subtitle_row = QHBoxLayout()
-        subtitle_row.addStretch(1)
+        subtitle_row.addSpacing(5)
         collapse = QPushButton("‹")
         collapse.setFixedWidth(34)
         collapse.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -65,6 +65,7 @@ class NavigationRail(QFrame):
         collapse.clicked.connect(self._toggle_collapsed)
         self.collapse_button = collapse
         subtitle_row.addWidget(collapse)
+        subtitle_row.addStretch(1)
         self._subtitle_row = subtitle_row
         layout.addLayout(subtitle_row)
         layout.addSpacing(18)
@@ -123,11 +124,6 @@ class NavigationRail(QFrame):
         self._expanded = not self._expanded
         self.setFixedWidth(192 if self._expanded else 68)
         self.product.setVisible(self._expanded)
-        self._subtitle_row.setStretch(1, 1 if self._expanded else 0)
-        self._subtitle_row.setAlignment(
-            self.collapse_button,
-            Qt.AlignmentFlag.AlignRight if self._expanded else Qt.AlignmentFlag.AlignHCenter,
-        )
         self.collapse_button.setIcon(QIcon(str(ICON_DIR / ("chevron-left.svg" if self._expanded else "chevron-right.svg"))))
         for label in self._optional_labels:
             label.setVisible(self._expanded)

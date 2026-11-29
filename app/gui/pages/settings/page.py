@@ -578,9 +578,15 @@ class SettingsPage(QWidget):
         try:
             version = (self.base_dir / "metadata" / "VERSION").read_text(encoding="utf-8").strip()
         except OSError:
-            version = "2.0.0"
+            version = "2.0.1"
         card_layout.addWidget(QLabel(f"版本 {version}"))
-        description = QLabel("这是正在试用的新界面。")
+        author = QLabel('作者：<a href="https://github.com/darkbrommd">Taylor Yu（@darkbrommd）</a>')
+        author.setOpenExternalLinks(True)
+        card_layout.addWidget(author)
+        project = QLabel('<a href="https://github.com/darkbrommd/MAA-Agent">项目主页、更新与问题反馈</a>')
+        project.setOpenExternalLinks(True)
+        card_layout.addWidget(project)
+        description = QLabel("MAA Agent 是独立的 MAA 配套工具，不属于 MAA 官方。")
         description.setWordWrap(True)
         description.setObjectName("MutedLabel")
         card_layout.addWidget(description)

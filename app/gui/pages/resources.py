@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, QRectF, QRunnable, QThreadPool, QTimer, Qt, 
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QListView,
@@ -29,10 +30,11 @@ from PySide6.QtWidgets import (
 )
 
 from gui.components.resource_chart import ResourceChart
-from gui.components.date_picker import DatePicker
+from gui.components.date_picker import DATE_NAV_SPACING, DatePicker
 from gui.components.page_header import PageHeader
 from gui.components.responsive_layout import responsive_card_rect
 from gui.components.dialogs import show_resource_detail
+from gui.components.toggle_switch import ToggleSwitch
 from gui.models.resource_model import ResourceModel
 from gui.services.resource_service import ResourceService, ResourceSnapshot
 from gui.themes.tokens import DARK, LIGHT
@@ -125,6 +127,42 @@ class _ResourceDelegate(QStyledItemDelegate):
         painter.restore()
 
 
+class _WhitelistEntry(QWidget):
+    selected = Signal(int)
+
+    def __init__(self, index: int, name: str, target: str, enabled: bool, theme: str, parent=None):
+        super().__init__(parent)
+        self.index = index
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(12, 6, 12, 6)
+        layout.setSpacing(12)
+        text_layout = QVBoxLayout()
+        text_layout.setContentsMargins(0, 0, 0, 0)
+        text_layout.setSpacing(2)
+        title = QLabel(name)
+        title.setStyleSheet("font-weight: 600;")
+        detail = QLabel(target)
+        detail.setObjectName("MutedLabel")
+        for label in (title, detail):
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        if not enabled:
+            disabled = (DARK if theme == "dark" else LIGHT).disabled_text
+            title.setStyleSheet(f"font-weight: 600; color: {disabled};")
+            detail.setStyleSheet(f"color: {disabled};")
+        text_layout.addWidget(title)
+        text_layout.addWidget(detail)
+        layout.addLayout(text_layout, 1)
+        self.toggle = ToggleSwitch(enabled, theme)
+        self.toggle.setFixedSize(46, 26)
+        self.toggle.setToolTip("开启后，这个程序的高占用会被视为预期负载。")
+        layout.addWidget(self.toggle, 0, Qt.AlignmentFlag.AlignVCenter)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.selected.emit(self.index)
+        super().mousePressEvent(event)
+
+
 class ResourcesPage(QWidget):
     def __init__(self, base_dir: Path, page_state: dict, theme: str = "dark", parent=None):
         super().__init__(parent)
@@ -145,6 +183,7 @@ class ResourcesPage(QWidget):
         self.delegate = _ResourceDelegate(theme, self)
         self._whitelist_workers: set[_WhitelistWorker] = set()
         self._whitelist_rows: list[dict] = []
+        self._whitelist_switches: list[ToggleSwitch] = []
         self._whitelist_save_worker: _WhitelistSaveWorker | None = None
         self._splitter_save_timer = QTimer(self)
         self._splitter_save_timer.setSingleShot(True)
@@ -156,19 +195,19 @@ class ResourcesPage(QWidget):
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 20)
-        root.setSpacing(12)
+        root.setSpacing(10)
         header = PageHeader("资源监控")
         self.header = header
         segments = QButtonGroup(self)
         segments.setExclusive(True)
-        history_button = QPushButton("历史趋势")
-        whitelist_button = QPushButton("高占用程序")
-        for index, button in enumerate((history_button, whitelist_button)):
+        self.history_button = QPushButton("历史趋势")
+        self.whitelist_button = QPushButton("高占用程序")
+        for index, button in enumerate((self.history_button, self.whitelist_button)):
             button.setCheckable(True)
             button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             segments.addButton(button, index)
             header.add_action(button)
-        history_button.setChecked(True)
+        self.history_button.setChecked(True)
         segments.idClicked.connect(self._switch_segment)
         root.addWidget(header)
         self.stack = QStackedWidget()
@@ -176,31 +215,44 @@ class ResourcesPage(QWidget):
         history = QWidget()
         history_layout = QVBoxLayout(history)
         history_layout.setContentsMargins(0, 0, 0, 0)
+        history_layout.setSpacing(6)
+        self.history_controls = QWidget()
+        controls_layout = QGridLayout(self.history_controls)
+        controls_layout.setContentsMargins(0, 0, 0, 0)
+        controls_layout.setHorizontalSpacing(8)
+        controls_layout.setVerticalSpacing(6)
         navigation = QHBoxLayout()
-        previous = QPushButton("‹")
-        next_button = QPushButton("›")
-        today = QPushButton("回到今天")
-        for button in (previous, today, next_button):
+        navigation.setContentsMargins(0, 0, 0, 0)
+        navigation.setSpacing(DATE_NAV_SPACING)
+        self.previous_day_button = QPushButton("‹")
+        self.next_day_button = QPushButton("›")
+        self.today_button = QPushButton("回到今天")
+        for button in (self.previous_day_button, self.today_button, self.next_day_button):
             button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        previous.clicked.connect(lambda: self.request_day(self.selected_day - timedelta(days=1)))
-        next_button.clicked.connect(lambda: self.request_day(self.selected_day + timedelta(days=1)))
-        today.clicked.connect(lambda: self.request_day(date.today()))
-        navigation.addWidget(previous)
+        self.previous_day_button.clicked.connect(lambda: self.request_day(self.selected_day - timedelta(days=1)))
+        self.next_day_button.clicked.connect(lambda: self.request_day(self.selected_day + timedelta(days=1)))
+        self.today_button.clicked.connect(lambda: self.request_day(date.today()))
+        navigation.addWidget(self.previous_day_button)
         self.date_picker = DatePicker(self.selected_day)
         self.date_picker.date_changed.connect(self.request_day)
         self.date_picker.month_changed.connect(self._request_month_markers)
         navigation.addWidget(self.date_picker)
-        navigation.addWidget(next_button)
-        navigation.addWidget(today)
+        navigation.addWidget(self.next_day_button)
+        navigation.addWidget(self.today_button)
         navigation.addStretch(1)
+        controls_layout.addLayout(navigation, 0, 0)
+        self.summary = QLabel("正在载入记录…")
+        self.summary.setObjectName("MutedLabel")
+        controls_layout.addWidget(self.summary, 1, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
         self.uptime_label = QLabel()
         self.uptime_label.setObjectName("UptimePill")
         self.uptime_label.setToolTip("从 Windows 本次启动开始计算")
-        navigation.addWidget(self.uptime_label)
-        history_layout.addLayout(navigation)
-        self.summary = QLabel("正在载入记录…")
-        self.summary.setObjectName("MutedLabel")
-        history_layout.addWidget(self.summary)
+        controls_layout.addWidget(
+            self.uptime_label, 0, 1, 2, 1,
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom,
+        )
+        controls_layout.setColumnStretch(0, 1)
+        history_layout.addWidget(self.history_controls)
         self.chart = ResourceChart(self.theme)
         self.chart.snapshot_activated.connect(self._show_detail)
         self.history_splitter = QSplitter(Qt.Orientation.Vertical)
@@ -246,14 +298,12 @@ class ResourcesPage(QWidget):
         self.whitelist_add = QPushButton("添加程序…")
         self.whitelist_add_regex = QPushButton("按名称添加…")
         self.whitelist_rename = QPushButton("修改名称")
-        self.whitelist_toggle = QPushButton("启用 / 停用")
         self.whitelist_remove = QPushButton("删除")
         self.whitelist_add.clicked.connect(self._add_whitelist)
         self.whitelist_add_regex.clicked.connect(self._add_regex_whitelist)
         self.whitelist_rename.clicked.connect(self._rename_whitelist)
-        self.whitelist_toggle.clicked.connect(self._toggle_whitelist)
         self.whitelist_remove.clicked.connect(self._remove_whitelist)
-        for button in (self.whitelist_add, self.whitelist_add_regex, self.whitelist_rename, self.whitelist_toggle, self.whitelist_remove):
+        for button in (self.whitelist_add, self.whitelist_add_regex, self.whitelist_rename, self.whitelist_remove):
             whitelist_actions.addWidget(button)
         whitelist_actions.addStretch(1)
         whitelist_layout.addLayout(whitelist_actions)
@@ -268,7 +318,7 @@ class ResourcesPage(QWidget):
         segment = int(self.page_state.get("segment", 0))
         segment = segment if segment in (0, 1) else 0
         self.stack.setCurrentIndex(segment)
-        (history_button if segment == 0 else whitelist_button).setChecked(True)
+        (self.history_button if segment == 0 else self.whitelist_button).setChecked(True)
         self.refresh_uptime()
 
     def _save_splitter_sizes(self) -> None:
@@ -306,8 +356,9 @@ class ResourcesPage(QWidget):
         days, remainder = divmod(total, 86400)
         hours, remainder = divmod(remainder, 3600)
         minutes, seconds = divmod(remainder, 60)
-        day_text = f"{days}天 " if days else ""
-        self.uptime_label.setText(f"系统已运行 · {day_text}{hours:02d}:{minutes:02d}:{seconds:02d}")
+        self.uptime_label.setText(
+            f"系统已运行 · {days}天 {hours}小时 {minutes}分钟 {seconds}秒"
+        )
 
     def _on_loaded(self, request_id: int, snapshot: ResourceSnapshot) -> None:
         if snapshot.day != self.selected_day:
@@ -346,6 +397,7 @@ class ResourcesPage(QWidget):
 
     def _render_whitelist(self) -> None:
         self.whitelist.clear()
+        self._whitelist_switches.clear()
         if not self._whitelist_rows:
             self.whitelist.addItem("还没有添加程序")
             return
@@ -353,12 +405,20 @@ class ResourcesPage(QWidget):
             enabled = bool(row.get("enabled", True))
             pattern = str(row.get("process_regex") or "")
             target = f"名称规则 · {pattern}" if pattern else (row.get("path") or row.get("process_name") or "未指定路径")
-            text = f"{'●' if enabled else '○'}  {row.get('name') or row.get('process_name') or '程序'}\n    {target}"
-            item = QListWidgetItem(text)
+            name = str(row.get("name") or row.get("process_name") or "程序")
+            item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, index)
-            if not enabled:
-                item.setForeground(QColor((DARK if self.theme == "dark" else LIGHT).disabled_text))
+            item.setSizeHint(QSize(1, 64))
             self.whitelist.addItem(item)
+            entry = _WhitelistEntry(index, name, str(target), enabled, self.theme)
+            entry.selected.connect(self.whitelist.setCurrentRow)
+            entry.toggle.toggled.connect(
+                lambda checked, row_index=index, switch=entry.toggle: self._toggle_whitelist_at(
+                    row_index, checked, switch
+                )
+            )
+            self._whitelist_switches.append(entry.toggle)
+            self.whitelist.setItemWidget(item, entry)
 
     def _selected_whitelist_index(self) -> int | None:
         item = self.whitelist.currentItem()
@@ -427,12 +487,16 @@ class ResourcesPage(QWidget):
         self.whitelist.setCurrentRow(index)
         self._save_whitelist()
 
-    def _toggle_whitelist(self) -> None:
-        index = self._selected_whitelist_index()
-        if index is None:
+    def _toggle_whitelist_at(self, index: int, enabled: bool, switch: ToggleSwitch) -> None:
+        if not 0 <= index < len(self._whitelist_rows):
             return
-        self._whitelist_rows[index]["enabled"] = not bool(self._whitelist_rows[index].get("enabled", True))
-        self._render_whitelist()
+        previous = bool(self._whitelist_rows[index].get("enabled", True))
+        if enabled == previous:
+            return
+        if self._whitelist_save_worker is not None:
+            switch.setChecked(previous)
+            return
+        self._whitelist_rows[index]["enabled"] = enabled
         self.whitelist.setCurrentRow(index)
         self._save_whitelist()
 
@@ -466,5 +530,7 @@ class ResourcesPage(QWidget):
             QMessageBox.warning(self, "名单没有保存成功", message)
 
     def _set_whitelist_actions_enabled(self, enabled: bool) -> None:
-        for button in (self.whitelist_add, self.whitelist_add_regex, self.whitelist_rename, self.whitelist_toggle, self.whitelist_remove):
+        for button in (self.whitelist_add, self.whitelist_add_regex, self.whitelist_rename, self.whitelist_remove):
             button.setEnabled(enabled)
+        for switch in self._whitelist_switches:
+            switch.setEnabled(enabled)

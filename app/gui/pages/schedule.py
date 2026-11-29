@@ -12,13 +12,14 @@ from PySide6.QtWidgets import (
     QListView,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
-from gui.components.date_picker import DatePicker
+from gui.components.date_picker import DATE_NAV_SPACING, DatePicker
 from gui.components.dialogs import show_schedule_error
-from gui.components.page_header import HEADER_HEIGHT, PageHeader
+from gui.components.page_header import PageHeader
 from gui.components.time_picker import TimePicker
 from gui.components.timeline_delegate import TimelineDelegate
 from gui.models.schedule_model import ScheduleModel, schedule_row_key
@@ -26,6 +27,12 @@ from gui.services.config_service import ConfigService
 from gui.services.schedule_service import ScheduleService, ScheduleSnapshot
 from project_paths import config_path
 from schedule_utils import add_override, remove_override
+
+
+SCHEDULE_OPTION_HEIGHT = 32
+SCHEDULE_HEADER_TO_NAV_GAP = 14
+SCHEDULE_NAV_TO_OPTIONS_GAP = 6
+SCHEDULE_OPTIONS_TO_LIST_GAP = 10
 
 
 class _OverrideSignals(QObject):
@@ -126,42 +133,56 @@ class SchedulePage(QWidget):
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 20)
-        root.setSpacing(12)
+        root.setSpacing(0)
         header = PageHeader("日程管理")
         self.header = header
-        day_start_label = QLabel("日程每天从")
-        header.add_action(day_start_label)
-        self.day_start_picker = TimePicker("04:00", add_stretch=False)
-        self.day_start_picker.set_control_height(HEADER_HEIGHT)
-        header.add_action(self.day_start_picker)
-        start_label = QLabel("开始")
-        header.add_action(start_label)
-        self.day_start_apply = QPushButton("应用")
-        self.day_start_apply.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.day_start_apply.clicked.connect(self._save_day_start)
-        header.add_action(self.day_start_apply)
         root.addWidget(header)
-        toolbar = QHBoxLayout()
-        previous = QPushButton("‹")
-        next_button = QPushButton("›")
-        previous.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        next_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        previous.clicked.connect(lambda: self.set_day(self.selected_day - timedelta(days=1)))
-        next_button.clicked.connect(lambda: self.set_day(self.selected_day + timedelta(days=1)))
-        toolbar.addWidget(previous)
+        root.addSpacing(SCHEDULE_HEADER_TO_NAV_GAP)
+        self.date_navigation = QWidget()
+        toolbar = QHBoxLayout(self.date_navigation)
+        toolbar.setContentsMargins(0, 0, 0, 0)
+        toolbar.setSpacing(DATE_NAV_SPACING)
+        self.previous_day_button = QPushButton("‹")
+        self.next_day_button = QPushButton("›")
+        self.previous_day_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.next_day_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.previous_day_button.clicked.connect(lambda: self.set_day(self.selected_day - timedelta(days=1)))
+        self.next_day_button.clicked.connect(lambda: self.set_day(self.selected_day + timedelta(days=1)))
+        toolbar.addWidget(self.previous_day_button)
         self.date_picker = DatePicker(self.selected_day)
         self.date_picker.date_changed.connect(self.set_day)
         toolbar.addWidget(self.date_picker)
-        toolbar.addWidget(next_button)
-        now_button = QPushButton("回到现在")
-        now_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        now_button.clicked.connect(self.go_to_now)
-        toolbar.addWidget(now_button)
+        toolbar.addWidget(self.next_day_button)
+        self.today_button = QPushButton("回到现在")
+        self.today_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.today_button.clicked.connect(self.go_to_now)
+        toolbar.addWidget(self.today_button)
         toolbar.addStretch(1)
-        root.addLayout(toolbar)
-        hint = QLabel("开关和日期修改只影响当次监测，不会影响 MAA 本身的计划执行。")
-        hint.setObjectName("MutedLabel")
-        root.addWidget(hint)
+        root.addWidget(self.date_navigation)
+        root.addSpacing(SCHEDULE_NAV_TO_OPTIONS_GAP)
+        self.schedule_options = QWidget()
+        options_layout = QHBoxLayout(self.schedule_options)
+        options_layout.setContentsMargins(0, 0, 0, 0)
+        options_layout.setSpacing(8)
+        self.hint = QLabel("开关和日期修改只影响当次监测，不会影响 MAA 本身的计划执行。")
+        self.hint.setObjectName("MutedLabel")
+        self.hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        options_layout.addWidget(self.hint, 1, Qt.AlignmentFlag.AlignVCenter)
+        self.day_start_label = QLabel("日程每天从")
+        options_layout.addWidget(self.day_start_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.day_start_picker = TimePicker("04:00", add_stretch=False)
+        self.day_start_picker.set_control_height(SCHEDULE_OPTION_HEIGHT)
+        options_layout.addWidget(self.day_start_picker, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.day_start_end_label = QLabel("开始")
+        options_layout.addWidget(self.day_start_end_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.day_start_apply = QPushButton("应用")
+        self.day_start_apply.setFixedHeight(SCHEDULE_OPTION_HEIGHT)
+        self.day_start_apply.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.day_start_apply.clicked.connect(self._save_day_start)
+        options_layout.addWidget(self.day_start_apply, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.schedule_options.setFixedHeight(SCHEDULE_OPTION_HEIGHT)
+        root.addWidget(self.schedule_options)
+        root.addSpacing(SCHEDULE_OPTIONS_TO_LIST_GAP)
         self.list_view = QListView()
         self.list_view.setModel(self.model)
         self.list_view.setItemDelegate(self.delegate)
