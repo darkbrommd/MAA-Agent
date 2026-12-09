@@ -1,19 +1,19 @@
 <div align="center">
   <img src="../assets/app_icon.png" width="128" alt="MAA Agent 图标">
   <h1>MAA Agent</h1>
-  <p>监控 MAA、分析异常，并把每日摘要送到手机的每日清杂助手</p>
+  <p>专为 MAA 长期无人值守运行设计的 Windows 监控助手</p>
 
   [![Release](https://img.shields.io/github/v/release/darkbrommd/MAA-Agent?display_name=tag&style=flat-square)](https://github.com/darkbrommd/MAA-Agent/releases/latest)
   [![CI](https://github.com/darkbrommd/MAA-Agent/actions/workflows/ci.yml/badge.svg)](https://github.com/darkbrommd/MAA-Agent/actions/workflows/ci.yml)
   [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&logo=windows)](https://github.com/darkbrommd/MAA-Agent/releases/latest)
   [![Tests](https://img.shields.io/badge/tests-passing-2ea44f?style=flat-square)](#开发与测试)
 
-  [下载最新版](https://github.com/darkbrommd/MAA-Agent/releases/latest) · [MAA 官网](https://maa.plus/) · [MAA 安装说明](https://docs.maa.plus/zh-cn/manual/install.html) · [简明首页](../README.md) · [English](README_EN.md)
+  [下载最新版](https://github.com/darkbrommd/MAA-Agent/releases/latest) · [MAA 官网](https://maa.plus/) · [MAA 安装说明](https://docs.maa.plus/zh-cn/manual/install.html) · [项目首页](../README.md) · [English](README_EN.md)
 </div>
 
 ---
 
-MAA Agent 是一个监控 MAA、分析异常，并把每日摘要送到手机的 Windows 桌面助手。其主要功能为监测 MAA 有没有按计划运行。它把任务状态、资源趋势、官网公告和最近日志集中到一个窗口。接入 AI 后，日报会在出现值得关注的问题或资源压力时，自动生成一段包含结论、资源趋势、运行质量和建议的简短分析；配置 Bark 后，这份日报会推送到手机。
+MAA Agent 持续检查 MAA 有没有按计划开跑和完成任务，并在同一个窗口展示任务状态、资源趋势、官网公告和最近日志。Agent 在本地生成基础日报。配置 Bark 后，可将异常提醒和日报推送到 iPhone。接入兼容 AI 服务并启用分析后，默认在有未解决异常或资源压力持续达到设定条件时，为日报补充分析和建议。
 
 默认管理 **一个 MAA**，大多数用户跟着首次向导选择 MAA 文件夹即可。如果你同时运行两个 MAA，也可以在向导中选择双实例。
 
@@ -25,9 +25,9 @@ MAA Agent 是一个监控 MAA、分析异常，并把每日摘要送到手机的
 |---|---|---|
 | 🗓️ | 看日程 | 集中查看接下来要运行的任务，以及运行中、完成或失败的状态。 |
 | 🔔 | 发提醒 | MAA 没有运行、任务没有按时开始或电脑资源不足时，通过 Bark 提醒。 |
-| 📊 | 看资源 | 查看 CPU、内存、磁盘以及 MAA/MuMu 的资源历史，可调内存报警阈值并管理预期负载白名单。 |
+| 📊 | 看资源 | 查看 CPU 和内存历史趋势及内存过高记录，监控磁盘可用空间，并可调整内存报警阈值和资源白名单。 |
 | 📝 | 自动日报与 AI 分析 | 每天汇总计划任务、资源趋势和待处理异常。接入兼容 AI 服务后，会在出现值得关注的问题或资源压力时自动生成分析，给出结论和建议；配置 Bark 后，日报会把这些内容推送到手机。 |
-| 📰 | 看公告 | 增量读取明日方舟官网公告，并识别可能影响计划的维护时间。 |
+| 📰 | 看公告 | 增量读取明日方舟国服官网公告。默认对新识别的维护时段内的计划跳过漏跑提醒。 |
 | 🧰 | 管理运行 | 从桌面窗口或托盘启动、停止和查看 Agent，也支持一个或两个 MAA。 |
 
 ## 四步开始使用
@@ -37,7 +37,7 @@ MAA Agent 是一个监控 MAA、分析异常，并把每日摘要送到手机的
 3. **双击 `MAA-Agent.exe`。** 不需要安装 Python；第一次运行会直接打开配置向导。
 4. **跟着向导完成设置。** 选择一个或两个 MAA、指定 MAA 文件夹；想收手机提醒就填写 Bark Key，不需要可以跳过。
 
-配置完成后会进入主界面。以后仍然双击 `MAA-Agent.exe`，也可以在设置中创建快捷方式和开机启动。同一个 EXE 也负责运行后台 Agent。
+配置完成后会进入主界面。如果 Agent 尚未运行，在「总览」点击「启动 Agent」。以后仍然双击 `MAA-Agent.exe`，也可以在设置中创建快捷方式和开机启动。同一个 EXE 也负责运行后台 Agent。
 
 ### 源码/BAT 备用方式
 
@@ -82,6 +82,17 @@ Copy-Item config\config.example.json config\config.json
 - **AI 日报分析：** 默认关闭。支持 OpenAI Chat Completions 兼容接口，在“设置”中填写 API 地址、模型和 API Key 即可。地址留空时使用 OpenAI SDK 默认接口；启用后默认只在出现未解决异常，或内存、CPU 长时间偏高时调用，每天最多一次。
 - **资源白名单：** 在设置页选择可执行文件。勾选的程序会被视为预期重负载，避免普通持续高内存提醒；可用内存达到严重条件时仍会报警。
 - **外部 heartbeat：** 用于覆盖整机断电或完全断网等本机无法发送提醒的情况，默认不配置。
+
+## 常见问题
+
+| 情况 | 怎么查 |
+| --- | --- |
+| 首次运行找不到 MAA | 确认所选文件夹直接包含 `MAA.exe`，并先独立运行 MAA 一次。 |
+| Windows 提示 EXE 来源未知 | 核对下载来源与对应 Release 的 SHA-256 文件。 |
+| BAT 安装失败 | 确认 Python 3.11 或更高版本已加入 PATH，再打开 BAT。 |
+| 调整 MAA 定时后仍显示旧时间 | 刷新管理器，让它重新读取 MAA 配置。只想临时调整一次监控时间时，可用日程管理的「修改时间」。 |
+| 收不到提醒或日报 | 确认 Bark 已启用且 Key 正确，用「通知测试」验证。收不到日报时，再检查日报开关和时间设置。 |
+| 关闭管理器后 Agent 仍在运行 | 如需停止监控，请在管理器或托盘中选择「停止 Agent」。 |
 
 ## 开发与测试
 

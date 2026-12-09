@@ -1,103 +1,95 @@
 <div align="center">
-  <img src="../assets/app_icon.png" width="128" alt="MAA Agent icon">
+  <img src="../assets/app_icon.png" width="112" alt="MAA Agent app icon">
   <h1>MAA Agent</h1>
-  <p>A Windows desktop companion that monitors MAA, explains what needs attention, and sends a daily summary to your phone</p>
-
-  [![Release](https://img.shields.io/github/v/release/darkbrommd/MAA-Agent?display_name=tag&style=flat-square)](https://github.com/darkbrommd/MAA-Agent/releases/latest)
-  [![CI](https://github.com/darkbrommd/MAA-Agent/actions/workflows/ci.yml/badge.svg)](https://github.com/darkbrommd/MAA-Agent/actions/workflows/ci.yml)
-  [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&logo=windows)](https://github.com/darkbrommd/MAA-Agent/releases/latest)
-  [![Tests](https://img.shields.io/badge/tests-passing-2ea44f?style=flat-square)](#development-and-tests)
-
-  [Download](https://github.com/darkbrommd/MAA-Agent/releases/latest) · [MAA website](https://maa.plus/) · [MAA installation guide](https://docs.maa.plus/en-us/manual/install.html) · [简体中文](../README.md)
+  <p>
+    <strong>Let MAA run unattended. Get alerted when it needs attention.</strong><br>
+    A Windows monitoring companion for long-running MAA setups
+  </p>
+  <p>
+    <a href="https://github.com/darkbrommd/MAA-Agent/actions/workflows/ci.yml"><img src="https://github.com/darkbrommd/MAA-Agent/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="https://github.com/darkbrommd/MAA-Agent/releases/latest"><img src="https://img.shields.io/github/v/release/darkbrommd/MAA-Agent?display_name=tag&amp;style=flat-square" alt="Latest release"></a>
+    <a href="https://github.com/darkbrommd/MAA-Agent/releases/latest"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&amp;logo=windows" alt="Windows 10 / 11"></a>
+  </p>
+  <p>
+    <strong><a href="https://github.com/darkbrommd/MAA-Agent/releases/latest">Download latest release</a></strong> ·
+    <a href="https://maa.plus/">MAA website</a> ·
+    <a href="README_FULL.md">Full guide (中文)</a> ·
+    <a href="../README.md">简体中文</a>
+  </p>
+  <img src="../assets/screenshots/overview.png" width="820" alt="MAA Agent dashboard showing Agent, MAA and MuMu status, system memory and upcoming runs">
 </div>
 
----
+MAA Agent is an independent companion app and is unaffiliated with the MAA project. The screenshots show the Chinese interface.
 
-MAA Agent does more than check whether MAA runs on schedule. It brings task status, resource trends, official notices, and recent logs into one window. With an AI service connected, the daily report adds a short analysis—a conclusion, resource trend, run quality, and a suggestion—when something noteworthy comes up. With Bark configured, that report goes to your phone.
+## Why use MAA Agent?
 
-It manages **one MAA installation by default**. For most users, setup is just choosing the MAA folder in the first-run wizard. A second MAA can be added during setup if needed.
+You set up your MAA timers and leave the PC running. A frozen app, a configuration problem, or a PC running low on resources can still leave tasks unfinished. A few days later, your Sanity has capped, you’ve missed event rewards, and some of your Monthly Card Orundum has gone unclaimed.
 
-> MAA Agent is an independent companion project and is not part of MAA. Download MAA from the [official website](https://maa.plus/) and follow its [installation guide](https://docs.maa.plus/en-us/manual/install.html) before you start.
+MAA Agent is built for a PC you leave running, a spare machine, or a headless Windows host. It checks whether MAA runs start on time and finish. Set up phone alerts to find out when something goes wrong, then use the schedule and resource history to see what happened.
 
 ## What it does
 
-| | Feature | Description |
-|---|---|---|
-| 🗓️ | Schedule | See upcoming runs and whether they are running, completed, or failed. |
-| 🔔 | Reminders | Use Bark when MAA is not running, a task is late, or system resources are low. |
-| 📊 | Resources | Review CPU, memory, disk, MAA, and MuMu history; tune memory alerts and manage an expected-load whitelist. |
-| 📝 | Daily report & AI analysis | Summarizes scheduled runs, resource trends, and open issues each day. With a compatible AI service enabled, it analyzes noteworthy issues and adds a conclusion and suggested next steps; with Bark configured, the report goes to your phone. |
-| 📰 | Notices | Read new official Arknights notices and detect maintenance windows. |
-| 🧰 | Controls | Start, stop, and inspect the Agent from the desktop window or tray; one or two MAA installations are supported. |
+| Feature | What you can do |
+| --- | --- |
+| 🗓️ Schedule monitoring | Compare scheduled and actual runs. See what’s pending, running, complete, or failed. |
+| 🔔 Alerts | Set up Bark to get iPhone alerts for missed runs, confirmed failures, low memory, or low disk space. |
+| 📊 Resource monitoring | Review CPU and memory trends, high-memory events, and resource-heavy apps. The Agent also monitors free disk space. |
+| 📝 Daily reports & AI analysis | Get a daily summary of runs, resources, and open issues. Deliver it via Bark and enable AI analysis if you need it. |
+| 📰 Official notices & maintenance | Read official Arknights CN notices and skip missed-run alerts during detected maintenance windows. |
+| 🧰 Agent controls | Start and stop the Agent from the desktop or tray. Monitor one MAA installation by default, or add a second. |
 
-## Get started in four steps
+## iPhone notifications
 
-1. **Set up MAA first.** [Install MAA](https://docs.maa.plus/en-us/manual/install.html), finish its basic configuration, and run one task manually to make sure it works.
-2. **Download MAA Agent.** Get the latest ZIP from [Releases](https://github.com/darkbrommd/MAA-Agent/releases/latest) and fully extract it to a permanent folder such as `D:\MAA-Agent`.
-3. **Double-click `MAA-Agent.exe`.** Python is not required; the first run opens the setup wizard directly.
-4. **Follow the wizard.** Choose one or two MAA installations and select each MAA folder. Add a Bark key for phone reminders, or skip it.
+**Know what to check, even when you’re away from the PC.** Install Bark on your iPhone and enable it in MAA Agent to get task and resource alerts, maintenance notices, and a daily summary.
 
-After setup, use `MAA-Agent.exe` again later, or create desktop and Windows startup shortcuts in Settings. The same executable also runs the background Agent.
+When a run hasn’t started on time, for example, the alert names the affected run and prompts you to check MAA, MuMu, and the timer.
 
-### Source/BAT fallback
+<p align="center">
+  <a href="../assets/screenshots/bark-notifications.png"><img src="../assets/screenshots/bark-notifications.png" width="270" alt="Bark on the iPhone lock screen with test notifications for a late run, maintenance, and low disk space, plus an Agent startup notification"></a><br>
+  <sub>Select the image to zoom in.</sub>
+</p>
 
-If the EXE cannot be used, or you need source-level diagnostics, open `MAA-Agent-GUI.bat`. This fallback requires Windows 10/11 and Python 3.11 or newer; the BAT creates `.venv` and installs dependencies automatically.
+## Feature tour
 
-The manual setup path remains available:
+### Schedule
 
-```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements\gui.txt
-Copy-Item config\config.example.json config\config.json
-```
+See planned runs and their results by day. In the screenshot, the 04:00 run stopped during the Credit Store task. Open the error details to see possible causes and what to check next. Skipping or rescheduling a run here changes how the Agent monitors and alerts for that occurrence. MAA keeps its own timers.
 
-Edit `config\config.json`, then reopen `MAA-Agent-GUI.bat`. A legacy root-level `config.json` remains supported and does not trigger the wizard again.
+![Schedule showing a failed run and a dialog with the interrupted Credit Store task, possible causes, and next steps](../assets/screenshots/schedule-management.png)
 
-## Daily use
+### Resource monitoring
 
-- The dashboard shows MAA/MuMu status, upcoming runs, recent events, and resource trends.
-- The timeline can skip or reschedule monitoring for one run. It does not edit MAA's own timers.
-- Settings covers Windows startup, dark mode, aliases, launch paths, Bark/AI endpoints, memory thresholds, and the resource whitelist.
-- Notification tests check Bark and reminder behavior without stopping or changing MAA.
-- Closing the window can leave the Agent running in the system tray.
+Review CPU and memory graphs by date and check when high-memory events started. Memory climbs to 98% in this example. When investigating a possible leak or unusual load, you can compare the trend with resource-heavy processes to decide what to inspect and whether a restart is worth trying.
 
-See [`GUI_AND_OPERATIONS.md`](GUI_AND_OPERATIONS.md) for detailed operation and [`README_DEPLOY.md`](README_DEPLOY.md) for migration notes.
+![Resource history showing a late-night rise in memory use to 98% and several high-memory events](../assets/screenshots/resource-monitoring.png)
 
-## Repository map
+### Notice center
 
-| Path | Role |
-|---|---|
-| [`app/`](../app/) | Agent, desktop UI, first-run setup, schedule, resource, and notice source code. |
-| `tools/windows/` | Windows helpers for setup, lifecycle, and testing. |
-| `tools/diagnostics/` | Manual diagnostics that call the real Bark service or an external AI API. |
-| `config/config.example.json` | Single-MAA default template; copy it to `config/config.json` for manual setup. |
-| `tests/` | Automated regression tests. |
+MAA Agent fetches official Arknights CN notices automatically. With the default settings, when a new notice gives a maintenance window that hasn’t ended, the Agent skips missed-run alerts for tasks scheduled within that window. MAA keeps its own timers.
 
-Local `config.json`, secrets, logs, runtime state, backups, and the virtual environment are excluded from Git and release packages.
+![Notice center showing an official Arknights CN downtime notice with the maintenance hours in the article](../assets/screenshots/announcement-center.png)
 
-## Optional features
+### Daily reports and optional AI analysis
 
-- **Second MAA:** choose “two” in the first-run wizard, or add MAA2 later through the full configuration editor.
-- **Bark:** optional iPhone reminders; skip it during setup and add it later if preferred.
-- **AI daily analysis:** off by default. It accepts services that expose an OpenAI-compatible Chat Completions endpoint. Enter the endpoint URL, model name, and API key in Settings; once enabled, it runs only for unresolved incidents or sustained memory/CPU pressure, with one call per day by default.
-- **Resource whitelist:** choose executable files in Settings. Enabled entries are treated as expected heavy workloads for normal sustained-memory alerts; critically low available memory still triggers an alert.
-- **External heartbeat:** covers full power or network outages that a local app cannot report; it is not configured by default.
+The Agent builds the basic report locally from task activity, resource trends, and open issues. Enable daily reports and configure Bark to get the summary on your iPhone. The basic report works without AI.
 
-## Development and tests
+AI analysis is off by default. To enable it, configure an OpenAI-compatible Chat Completions service in Settings with a model, API key, and endpoint URL if needed. By default, it runs at most once a day when there’s an unresolved issue or sustained CPU or memory pressure. It adds a short assessment and suggested next steps to the report.
 
-Current stable version: **v2.0.1**. [`metadata/VERSION`](../metadata/VERSION) is authoritative.
+## Quick start
 
-```powershell
-.\.venv\Scripts\python.exe -m compileall -q .
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
+First, [install and configure MAA](https://docs.maa.plus/en-us/manual/install.html). Run a task manually to make sure it works.
 
-Contributors should read [`CONTRIBUTING.md`](CONTRIBUTING.md); coding agents and maintainers can also use [`AGENTS.md`](../AGENTS.md). See [`SECURITY.md`](SECURITY.md) for private vulnerability reporting. `scripts\build_release.ps1` creates release packages.
+1. [Download the latest Windows ZIP](https://github.com/darkbrommd/MAA-Agent/releases/latest) and extract the entire archive to a permanent folder.
+2. Double-click `MAA-Agent.exe`. The release package runs without a Python installation.
+3. Follow the setup wizard and select your MAA folder. You can add a second installation or configure Bark for iPhone notifications there.
 
-GitHub Actions tests pushes and pull requests on Windows with Python 3.11 and 3.14. The manually dispatched `Release` workflow verifies the version, runs tests, builds the EXE/ZIP, checks SHA-256, creates provenance attestation, and publishes the GitHub Release.
+If the Agent isn’t running, open **总览** (Overview) in the sidebar and click **启动 Agent** (Start Agent).
 
-## Author and acknowledgement
+## Docs and support
 
-Author: [Taylor Yu](https://github.com/darkbrommd)
+- [Full guide (中文)](README_FULL.md) · [Operations manual (中文)](GUI_AND_OPERATIONS.md) · [Deployment and migration (中文)](README_DEPLOY.md)
+- [FAQ (中文)](README_FULL.md#常见问题) · [Report an issue](https://github.com/darkbrommd/MAA-Agent/issues) · [简体中文](../README.md)
 
-Thanks to the original application icon artist **kataokasan** (Pixiv ID: **84325201**).
+## Author and acknowledgements
+
+Created by [Taylor Yu](https://github.com/darkbrommd)<br>Original app icon by **kataokasan** (Pixiv ID **84325201**).
