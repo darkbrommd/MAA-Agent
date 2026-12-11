@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 
 import diagnostic_commands
 from notification_samples import SAMPLES, SAMPLES_BY_LABEL
+from project_paths import version_path
 from gui.components.toggle_switch import ToggleSwitch
 from gui.components.time_picker import NoWheelComboBox, TimePicker
 from gui.services.config_service import ConfigService
@@ -576,9 +577,9 @@ class SettingsPage(QWidget):
         page, layout = self._section("关于")
         card, card_layout = self._card("MAA Agent")
         try:
-            version = (self.base_dir / "metadata" / "VERSION").read_text(encoding="utf-8").strip()
+            version = version_path(self.base_dir).read_text(encoding="utf-8").strip() or "未知"
         except OSError:
-            version = "2.0.1"
+            version = "未知"
         card_layout.addWidget(QLabel(f"版本 {version}"))
         author = QLabel('作者：<a href="https://github.com/darkbrommd">Taylor Yu（@darkbrommd）</a>')
         author.setOpenExternalLinks(True)

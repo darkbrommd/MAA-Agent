@@ -37,7 +37,7 @@ MAA Agent 持续检查 MAA 有没有按计划开跑和完成任务，并在同�
 3. **双击 `MAA-Agent.exe`。** 不需要安装 Python；第一次运行会直接打开配置向导。
 4. **跟着向导完成设置。** 选择一个或两个 MAA、指定 MAA 文件夹；想收手机提醒就填写 Bark Key，不需要可以跳过。
 
-配置完成后会进入主界面。如果 Agent 尚未运行，在「总览」点击「启动 Agent」。以后仍然双击 `MAA-Agent.exe`，也可以在设置中创建快捷方式和开机启动。同一个 EXE 也负责运行后台 Agent。
+配置完成后会进入主界面，管理器默认会自动启动后台 Agent。也可以在「总览」点击「启动 Agent」手动启动。以后仍然双击 `MAA-Agent.exe`，也可以在设置中创建快捷方式和开机启动。同一个 EXE 也负责运行后台 Agent。
 
 ### 源码/BAT 备用方式
 
@@ -96,7 +96,7 @@ Copy-Item config\config.example.json config\config.json
 
 ## 开发与测试
 
-当前稳定版本：**v2.0.1**，版本号以 [`metadata/VERSION`](../metadata/VERSION) 为准。
+当前稳定版本为 **v2.0.2**，版本号以 [`metadata/VERSION`](../metadata/VERSION) 为准。
 
 ```powershell
 .\.venv\Scripts\python.exe -m compileall -q .

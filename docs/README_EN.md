@@ -83,7 +83,7 @@ First, [install and configure MAA](https://docs.maa.plus/en-us/manual/install.ht
 2. Double-click `MAA-Agent.exe`. The release package runs without a Python installation.
 3. Follow the setup wizard and select your MAA folder. You can add a second installation or configure Bark for iPhone notifications there.
 
-If the Agent isn’t running, open **总览** (Overview) in the sidebar and click **启动 Agent** (Start Agent).
+The manager starts the background Agent by default. To start it manually, open **总览** (Overview) in the sidebar and click **启动 Agent** (Start Agent).
 
 ## Docs and support
 
