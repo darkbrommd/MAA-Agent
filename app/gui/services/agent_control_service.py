@@ -30,10 +30,9 @@ def _agent_python(base_dir: Path) -> Path:
     return console if console.exists() else current
 
 
-def start_agent_process(base_dir: Path) -> tuple[bool, str]:
-    running = validated_agent_for_dir(base_dir)
-    if running:
-        return False, "Agent 已经在运行。"
+def start_agent_process(base_dir: Path, *, already_running_ok: bool = False) -> tuple[bool, str]:
+    if validated_agent_for_dir(base_dir):
+        return already_running_ok, "Agent 已经在运行。"
     others = [
         row for row in find_running_agents()
         if not is_script_for_installation(row["script"], base_dir)
@@ -72,8 +71,10 @@ class _AgentActionWorker(QRunnable):
         self.signals = _Signals()
 
     def run(self) -> None:
-        if self.action == "start":
-            ok, message = start_agent_process(self.base_dir)
+        if self.action in {"start", "start_if_needed"}:
+            ok, message = start_agent_process(
+                self.base_dir, already_running_ok=self.action == "start_if_needed"
+            )
             self.signals.done.emit(ok, message)
             return
         result = request_stop(self.base_dir, timeout_seconds=20, force=False)
@@ -94,7 +95,7 @@ class AgentControlService(QObject):
         self._worker: _AgentActionWorker | None = None
 
     def run(self, action: str) -> bool:
-        if self._worker is not None or action not in {"start", "stop", "restart"}:
+        if self._worker is not None or action not in {"start", "start_if_needed", "stop", "restart"}:
             return False
         worker = _AgentActionWorker(self.base_dir, action)
         self._worker = worker

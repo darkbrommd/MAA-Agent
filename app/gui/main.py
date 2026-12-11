@@ -60,16 +60,21 @@ def main() -> int:
     tray = TrayController(icon, application)
     window.set_tray_controller(tray)
     application.setQuitOnLastWindowClosed(not tray.available)
-    start_minimized = False
-    if "--startup" in sys.argv:
-        try:
-            start_minimized = bool(load_config_file(base_dir).get("gui_start_minimized", True))
-        except (OSError, ValueError):
-            start_minimized = False
+    try:
+        config = load_config_file(base_dir)
+    except (OSError, ValueError):
+        config = None
+    start_minimized = (
+        "--startup" in sys.argv
+        and config is not None
+        and config.get("gui_start_minimized", True)
+    )
     if start_minimized and tray.available:
         window.hide_to_tray()
     else:
         window.show()
+    if config is not None and config.get("gui_start_agent_on_launch", True):
+        window.agent_control.run("start_if_needed")
     result = application.exec()
     tray.shutdown()
     return result

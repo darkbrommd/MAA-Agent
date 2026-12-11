@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from importlib import import_module
 from types import SimpleNamespace
 from unittest.mock import patch
 from datetime import date, datetime, timedelta
@@ -86,6 +87,8 @@ from gui.state.app_state import AppState
 from gui.themes.tokens import DARK, LIGHT, load_stylesheet
 from gui import windows_titlebar
 from gui.windows_titlebar import apply_windows_titlebar_theme
+
+manager_main = import_module("gui.main")
 
 
 class _FakeTray(QObject):
@@ -275,6 +278,53 @@ class GuiV2Tests(unittest.TestCase):
             check=True,
         )
         self.assertEqual(result.stdout.strip(), "False")
+
+    def test_manager_launch_respects_agent_autostart_and_tray_settings(self):
+        cases = (
+            ([], {}, False, True),
+            (["--startup"], {"gui_start_agent_on_launch": True}, True, True),
+            (["--startup"], {"gui_start_agent_on_launch": False}, True, False),
+            (["--startup"], {"gui_start_minimized": False}, False, True),
+        )
+        for args, config, minimized, autostart in cases:
+            with self.subTest(args=args, config=config), tempfile.TemporaryDirectory() as temporary:
+                base_dir = Path(temporary)
+                atomic_save_config_file(base_dir, {"setup_completed": True, **config})
+                with (
+                    patch.object(sys, "argv", ["launcher", *args]),
+                    patch.object(manager_main, "project_root", return_value=base_dir),
+                    patch.object(manager_main, "_set_windows_app_id"),
+                    patch.object(manager_main, "QApplication") as app,
+                    patch.object(manager_main, "MainWindow") as window_class,
+                    patch.object(manager_main, "TrayController") as tray_class,
+                ):
+                    app.instance.return_value.exec.return_value = 0
+                    tray_class.return_value.available = True
+                    self.assertEqual(manager_main.main(), 0)
+                window = window_class.return_value
+                if minimized:
+                    window.hide_to_tray.assert_called_once_with()
+                    window.show.assert_not_called()
+                else:
+                    window.show.assert_called_once_with()
+                    window.hide_to_tray.assert_not_called()
+                if autostart:
+                    window.agent_control.run.assert_called_once_with("start_if_needed")
+                else:
+                    window.agent_control.run.assert_not_called()
+
+    def test_manager_does_not_start_agent_when_first_run_is_cancelled(self):
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.object(manager_main, "project_root", return_value=Path(temporary)),
+            patch.object(manager_main, "_set_windows_app_id"),
+            patch.object(manager_main, "QApplication"),
+            patch.object(manager_main, "MainWindow") as window_class,
+            patch.object(manager_main, "FirstRunWizard") as wizard_class,
+        ):
+            wizard_class.return_value.exec.return_value = manager_main.QDialog.DialogCode.Rejected
+            self.assertEqual(manager_main.main(), 0)
+        window_class.assert_not_called()
 
     def test_user_facing_copy_avoids_internal_jargon(self):
         paths = (
@@ -858,6 +908,43 @@ class GuiV2Tests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(message, "Agent 已经在运行。")
         launch.assert_not_called()
+
+    def test_agent_autostart_accepts_an_existing_background_process(self):
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.object(agent_control_service, "validated_agent_for_dir", return_value={"pid": 321}),
+            patch.object(agent_control_service, "request_stop") as stop,
+            patch.object(agent_control_service.subprocess, "Popen") as launch,
+        ):
+            service = agent_control_service.AgentControlService(Path(temporary))
+            results = []
+            service.finished.connect(lambda ok, message: results.append((ok, message)))
+            self.assertTrue(service.run("start_if_needed"))
+            self.assertTrue(QThreadPool.globalInstance().waitForDone(5000))
+            process_events()
+        self.assertEqual(results, [(True, "Agent 已经在运行。")])
+        stop.assert_not_called()
+        launch.assert_not_called()
+
+    def test_agent_autostart_uses_the_packaged_background_entry(self):
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.object(agent_control_service, "validated_agent_for_dir", return_value=None),
+            patch.object(agent_control_service, "find_running_agents", return_value=[]),
+            patch.object(agent_control_service, "request_stop") as stop,
+            patch.object(agent_control_service.subprocess, "Popen") as launch,
+        ):
+            base_dir = Path(temporary)
+            executable = base_dir / "MAA-Agent.exe"
+            executable.touch()
+            service = agent_control_service.AgentControlService(base_dir)
+            self.assertTrue(service.run("start_if_needed"))
+            self.assertTrue(QThreadPool.globalInstance().waitForDone(5000))
+            process_events()
+        stop.assert_not_called()
+        launch.assert_called_once()
+        self.assertEqual(launch.call_args.args[0], [str(executable.resolve()), "--maa-agent-background"])
+        self.assertEqual(launch.call_args.kwargs["env"]["PYINSTALLER_RESET_ENVIRONMENT"], "1")
 
     def test_agent_restart_starts_only_after_normal_stop(self):
         with tempfile.TemporaryDirectory() as temporary, \
