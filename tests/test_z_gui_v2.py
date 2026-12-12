@@ -71,7 +71,7 @@ from gui.services.config_service import atomic_save_config_file
 from gui.services import agent_control_service
 from gui.services.log_service import line_matches, read_log_chunk
 from gui.services.news_service import NewsSnapshot
-from gui.services.process_service import _build_snapshot
+from gui.services.process_service import _build_snapshot, launch_instance
 from gui.services.schedule_service import (
     decorate_schedule_rows,
     mark_schedule_run_day,
@@ -195,6 +195,7 @@ class GuiV2Tests(unittest.TestCase):
             stylesheet = load_stylesheet(theme.name)
             self.assertIn("QFrame#NavigationRail", stylesheet)
             self.assertIn('QLabel#StatusPill[status="running"]', stylesheet)
+            self.assertIn('QPushButton#StatusPill[status="running"]', stylesheet)
             self.assertIn("QListView::item:selected", stylesheet)
             self.assertNotIn("QWidget {\n    background:", stylesheet)
             self.assertNotIn("{background}", stylesheet)
@@ -848,6 +849,69 @@ class GuiV2Tests(unittest.TestCase):
         manager.set_window_visible(True)
         manager.trigger_active()
         self.assertEqual(calls, ["schedule"])
+
+    def test_launch_uses_selected_executable_and_rechecks_live_processes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            target = base / "custom folder" / "MAA.exe"
+            target.parent.mkdir()
+            target.touch()
+            cfg = {"maa_instance_dirs": {"MAA1": str(base / "one"), "MAA2": str(base / "two")},
+                   "launch_paths": {"MAA2": str(target)}}
+            (base / "config.json").write_text(json.dumps(cfg))
+            other = SimpleNamespace(info={"name": "MAA.exe", "exe": str(base / "one" / "MAA.exe")})
+            with patch("gui.services.process_service.psutil.process_iter", return_value=[other]), \
+                    patch("gui.services.process_service.subprocess.Popen") as start:
+                launch_instance(base, "MAA2")
+                start.assert_called_once_with([str(target)], cwd=str(target.parent))
+                other.info["exe"] = str(target)
+                launch_instance(base, "MAA2")
+                self.assertEqual(start.call_count, 1)
+                with self.assertRaises(ValueError):
+                    launch_instance(base, "MAA1")
+                with self.assertRaises(ValueError):
+                    launch_instance(base, "MAA3")
+                cfg["launch_paths"]["MAA1"] = str(target)
+                (base / "config.json").write_text(json.dumps(cfg))
+                with self.assertRaisesRegex(ValueError, "各自"):
+                    launch_instance(base, "MAA2")
+                self.assertEqual(start.call_count, 1)
+
+    def test_dashboard_launch_button_follows_snapshot_and_blocks_double_clicks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            cfg = {"maa_instance_dirs": {"MAA1": str(base)}, "maa_instance_aliases": {"MAA1": "主号"}}
+            (base / "config.json").write_text(json.dumps(cfg))
+            target = base / "MAA.exe"
+            target.touch()
+            page = DashboardPage(base, {})
+            stopped = _build_snapshot(cfg, [])
+            page._sync_maa_pills(stopped)
+            button = page._maa_pills["MAA1"]
+            self.assertIn("主号（MAA1） · 未运行（点击打开）", button.text())
+            with patch("gui.services.process_service.psutil.process_iter", return_value=[]), \
+                    patch("gui.services.process_service.subprocess.Popen") as start:
+                button.click()
+                button.click()
+                QThreadPool.globalInstance().waitForDone(3000)
+                process_events()
+                page._sync_maa_pills(stopped)
+                self.assertFalse(button.isEnabled())
+                start.assert_called_once_with([str(target)], cwd=str(base))
+                page._launch_deadlines["MAA1"] = 0
+                page._sync_maa_pills(stopped)
+                self.assertTrue(button.isEnabled())
+                page._sync_maa_pills(_build_snapshot(cfg, [
+                    {"pid": 1, "exe": str(target), "name": "MAA.exe", "cmdline": (), "memory": 0}
+                ]))
+                self.assertIn("运行中", button.text())
+                button.click()
+                self.assertEqual(start.call_count, 1)
+                page._sync_maa_pills(stopped)
+                self.assertTrue(button.isEnabled())
+                page._sync_maa_pills(_build_snapshot({}, []))
+                self.assertEqual(set(page._maa_pills), {""})
+            page.close()
 
     def test_process_snapshot_maps_configured_instances_from_one_snapshot(self):
         cfg = {

@@ -27,11 +27,13 @@ QLabel#SectionLabel {{ color: {muted}; font-size: 13px; font-weight: 600; }}
 QLabel#PageTitle {{ font-size: 22px; font-weight: 700; }}
 QLabel#SectionTitle {{ font-size: 18px; font-weight: 700; }}
 QLabel#CardTitle {{ font-size: 15px; font-weight: 700; }}
-QLabel#StatusPill {{ background: {card}; border: 1px solid {border}; border-radius: 12px; padding: 4px 9px; }}
-QLabel#StatusPill[status="running"] {{ background: {next_card}; color: {success}; border-color: {success}; }}
-QLabel#StatusPill[status="warning"] {{ background: {running_card}; color: {warning}; border-color: {warning}; }}
-QLabel#StatusPill[status="stopped"] {{ background: {ended_card}; color: {ended}; border-color: {border}; }}
-QLabel#StatusPill[status="error"] {{ background: {failure_card}; color: {danger}; border-color: {danger}; }}
+QLabel#StatusPill, QPushButton#StatusPill {{ background: {card}; border: 1px solid {border}; border-radius: 12px; padding: 4px 9px; }}
+QLabel#StatusPill[status="running"], QPushButton#StatusPill[status="running"] {{ background: {next_card}; color: {success}; border-color: {success}; }}
+QLabel#StatusPill[status="warning"], QPushButton#StatusPill[status="warning"] {{ background: {running_card}; color: {warning}; border-color: {warning}; }}
+QLabel#StatusPill[status="stopped"], QPushButton#StatusPill[status="stopped"] {{ background: {ended_card}; color: {ended}; border-color: {border}; }}
+QPushButton#StatusPill:enabled {{ color: {accent}; }}
+QPushButton#StatusPill:hover:enabled {{ border-color: {accent}; }}
+QLabel#StatusPill[status="error"], QPushButton#StatusPill[status="error"] {{ background: {failure_card}; color: {danger}; border-color: {danger}; }}
 QLabel#UptimePill {{ background: {card}; color: {muted}; border: 1px solid {border}; border-radius: 10px; padding: 6px 10px; font-family: "Segoe UI", "Microsoft YaHei UI"; }}
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit {{ background: {card}; border: 1px solid {border}; border-radius: 7px; padding: 6px 8px; }}
 QComboBox {{ padding-right: 30px; }}

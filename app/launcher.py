@@ -21,8 +21,15 @@ def main() -> None:
     else:
         from gui.main import main as run_manager
 
-        run_manager()
+        result = run_manager()
+        if result:
+            raise SystemExit(result)
 
 
 if __name__ == "__main__":
-    main()
+    from project_paths import installation_root
+    from run_diagnostics import session
+
+    role = "agent" if PACKAGED_AGENT_FLAG in sys.argv[1:] else "manager"
+    with session(installation_root(__file__), role):
+        main()

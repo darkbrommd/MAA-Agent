@@ -96,7 +96,7 @@ Copy-Item config\config.example.json config\config.json
 
 ## 开发与测试
 
-当前稳定版本为 **v2.0.2**，版本号以 [`metadata/VERSION`](../metadata/VERSION) 为准。
+当前稳定版本为 **v2.1.0**，版本号以 [`metadata/VERSION`](../metadata/VERSION) 为准。
 
 ```powershell
 .\.venv\Scripts\python.exe -m compileall -q .

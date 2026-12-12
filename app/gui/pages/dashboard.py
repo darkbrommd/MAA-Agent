@@ -27,7 +27,7 @@ from gui.components.resource_chart import ResourceChart
 from gui.components.toggle_switch import ToggleSwitch
 from gui.services.dashboard_service import DashboardService, DashboardSnapshot
 from gui.services.log_service import LogChunk, LogService, line_matches
-from gui.services.process_service import ProcessSnapshot
+from gui.services.process_service import InstanceLaunchWorker, ProcessSnapshot
 from gui.themes.tokens import DARK, LIGHT
 from project_paths import config_path
 from schedule_utils import add_override, remove_override
@@ -116,7 +116,9 @@ class DashboardPage(QWidget):
         self._last_static_refresh = 0.0
         self._log_lines: list[str] = []
         self._schedule_rows: tuple[dict, ...] = ()
-        self._maa_pills: dict[str, QLabel] = {}
+        self._maa_pills: dict[str, QLabel | QPushButton] = {}
+        self._launch_workers: dict[str, InstanceLaunchWorker] = {}
+        self._launch_deadlines: dict[str, float] = {}
         self._override_workers: dict[_DashboardOverrideWorker, tuple[ToggleSwitch, bool]] = {}
         self._build_ui()
         self.dashboard_service = DashboardService(self.base_dir, parent=self)
@@ -464,7 +466,7 @@ class DashboardPage(QWidget):
         return pill
 
     @staticmethod
-    def _set_status_pill(label: QLabel, text: str, status: str) -> None:
+    def _set_status_pill(label: QLabel | QPushButton, text: str, status: str) -> None:
         label.setText(text)
         label.setToolTip(text)
         if label.property("status") == status:
@@ -479,6 +481,7 @@ class DashboardPage(QWidget):
             if label in expected or (label == "" and not expected):
                 continue
             pill = self._maa_pills.pop(label)
+            self._launch_deadlines.pop(label, None)
             self.maa_status_layout.removeWidget(pill)
             pill.deleteLater()
         if not snapshot.maa_instances:
@@ -492,14 +495,52 @@ class DashboardPage(QWidget):
         for item in snapshot.maa_instances:
             pill = self._maa_pills.get(item.label)
             if pill is None:
-                pill = self._status_pill("", "stopped", 190)
+                pill = QPushButton()
+                pill.setObjectName("StatusPill")
+                pill.setMaximumWidth(255)
+                pill.clicked.connect(lambda checked=False, key=item.label: self._open_instance(key))
                 self._maa_pills[item.label] = pill
                 self.maa_status_layout.addWidget(pill)
-            self._set_status_pill(
-                pill,
-                f"{item.display_name} · {'运行中' if item.running else '未运行'}",
-                "running" if item.running else "stopped",
-            )
+            pill.setProperty("instanceName", item.display_name.replace("&", "&&"))
+            pill.setProperty("running", item.running)
+            if item.running:
+                self._launch_deadlines.pop(item.label, None)
+            elif time.monotonic() >= self._launch_deadlines.get(item.label, float("inf")):
+                self._launch_deadlines.pop(item.label)
+                self._show_status(f"{item.label} 尚未检测到进程，请检查启动文件。")
+            self._update_instance_button(item.label)
+
+    def _update_instance_button(self, label: str) -> None:
+        pill = self._maa_pills.get(label)
+        if not isinstance(pill, QPushButton):
+            return
+        running = pill.property("running")
+        pending = label in self._launch_workers or label in self._launch_deadlines
+        pill.setEnabled(not running and not pending)
+        pill.setCursor(Qt.PointingHandCursor if pill.isEnabled() else Qt.ArrowCursor)
+        text = "运行中" if running else "正在打开…" if pending else "未运行（点击打开）"
+        status = "running" if running else "warning" if pending else "stopped"
+        self._set_status_pill(pill, f"{pill.property('instanceName')} · {text}", status)
+
+    def _open_instance(self, label: str) -> None:
+        if not self._maa_pills[label].isEnabled():
+            return
+        worker = InstanceLaunchWorker(self.base_dir, label)
+        self._launch_workers[label] = worker
+        self._update_instance_button(label)
+        worker.signals.finished.connect(self._launch_finished)
+        QThreadPool.globalInstance().start(worker)
+
+    def _launch_finished(self, label: str, error: str) -> None:
+        self._launch_workers.pop(label, None)
+        pill = self._maa_pills.get(label)
+        if pill is None or pill.property("running"):
+            return
+        if error:
+            self._show_status(f"{label} 打开失败：{error}")
+        else:
+            self._launch_deadlines[label] = time.monotonic() + 15
+        self._update_instance_button(label)
 
     def show_process_failure(self, _message: str) -> None:
         self._set_status_pill(self.agent_pill, "Agent · 状态读取失败", "error")

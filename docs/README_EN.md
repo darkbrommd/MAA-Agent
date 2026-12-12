@@ -36,7 +36,7 @@ MAA Agent is built for a PC you leave running, a spare machine, or a headless Wi
 | 📊 Resource monitoring | Review CPU and memory trends, high-memory events, and resource-heavy apps. The Agent also monitors free disk space. |
 | 📝 Daily reports & AI analysis | Get a daily summary of runs, resources, and open issues. Deliver it via Bark and enable AI analysis if you need it. |
 | 📰 Official notices & maintenance | Read official Arknights CN notices and skip missed-run alerts during detected maintenance windows. |
-| 🧰 Agent controls | Start and stop the Agent from the desktop or tray. Monitor one MAA installation by default, or add a second. |
+| 🧰 Agent controls | Start and stop the Agent from the desktop or tray. Monitor one or two MAA installations and click a stopped instance on the dashboard to launch it. |
 
 ## iPhone notifications
 
@@ -76,6 +76,8 @@ The Agent builds the basic report locally from task activity, resource trends, a
 AI analysis is off by default. To enable it, configure an OpenAI-compatible Chat Completions service in Settings with a model, API key, and endpoint URL if needed. By default, it runs at most once a day when there’s an unresolved issue or sustained CPU or memory pressure. It adds a short assessment and suggested next steps to the report.
 
 ## Quick start
+
+[What’s new in v2.1.0](RELEASE_NOTES_v2.1.0.md) · Launch MAA from the dashboard and investigate unexpected exits with local diagnostic logs.
 
 First, [install and configure MAA](https://docs.maa.plus/en-us/manual/install.html). Run a task manually to make sure it works.
 

@@ -26,6 +26,7 @@ from resource_history import sample as sample_resource_history
 from resource_whitelist import normalize_resource_whitelist, process_matches as whitelist_process_matches
 from project_paths import config_path, current_entry_path, installation_root
 
+import run_diagnostics
 import psutil
 import requests
 
@@ -2802,6 +2803,7 @@ def main():
                 break
 
             try:
+                run_diagnostics.heartbeat()
                 cfg.update(load_config())
 
                 archive_own_logs_if_needed()
@@ -2833,9 +2835,10 @@ def main():
                     add_recoverable_issue("agent_recovered","MAA Agent 自身异常后已恢复")
 
             except Exception as e:
-                log(f"Agent main loop error: {e}")
+                run_diagnostics.record_exception("loop", e)
+                log(f"Agent main loop error: {type(e).__name__}")
                 add_incident("agent_error","Agent 主循环出现异常",likely="代码/配置/文件或系统调用异常",action="检查 agent.log",key="agent|self")
-                add_daily_alert(f"Agent 自身异常：{e}", severity="critical")
+                add_daily_alert(f"Agent 自身异常：{type(e).__name__}", severity="critical")
                 bark(
                     "MAA Agent 自身异常",
                     f"Agent 自身遇到异常，但仍会继续尝试下一轮监控。\n你要做什么：如果后续仍反复出现，检查 {LOG_DIR / 'agent.log'}。",
@@ -2857,4 +2860,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    with run_diagnostics.session(BASE_DIR, "agent"):
+        main()

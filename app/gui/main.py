@@ -10,6 +10,7 @@ if __package__ in {None, ""}:
     if str(app_dir) not in sys.path:
         sys.path.insert(0, str(app_dir))
 
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import QApplication, QDialog
 
@@ -17,6 +18,7 @@ from gui.first_run_wizard import FirstRunWizard, needs_first_run
 from gui.main_window import MainWindow
 from gui.resource_paths import resource_path
 from gui.services.config_service import load_config_file
+from run_diagnostics import heartbeat
 from gui.themes.tokens import load_stylesheet
 from gui.tray import TrayController
 
@@ -75,10 +77,18 @@ def main() -> int:
         window.show()
     if config is not None and config.get("gui_start_agent_on_launch", True):
         window.agent_control.run("start_if_needed")
+    pulse = QTimer()
+    pulse.timeout.connect(heartbeat)
+    pulse.start(60_000)
+    heartbeat()
     result = application.exec()
+    pulse.stop()
     tray.shutdown()
     return result
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    from run_diagnostics import session
+
+    with session(project_root(), "manager"):
+        raise SystemExit(main())

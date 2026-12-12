@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -95,6 +96,66 @@ def _path_is_below(executable: str, directory: str) -> bool:
         return False
 
 
+def _instance_targets(cfg: dict) -> dict[str, Path]:
+    paths = cfg.get("launch_paths") or {}
+    return {
+        label: Path(paths.get(label) or Path(directory) / "MAA.exe")
+        for label, directory in (cfg.get("maa_instance_dirs") or {}).items() if directory
+    }
+
+
+def _instance_for_exe(dirs: dict, targets: dict[str, Path], executable: str, name: str) -> str:
+    if not executable:
+        return ""
+    path = Path(executable)
+    for label, target in targets.items():
+        if target == path:
+            return label
+    if name.lower() == "maa.exe":
+        for label, directory in dirs.items():
+            if _path_is_below(executable, directory):
+                return label
+    return ""
+
+
+def launch_instance(base_dir: Path, label: str) -> None:
+    cfg = json.loads(config_path(base_dir).read_text(encoding="utf-8-sig"))
+    dirs = cfg.get("maa_instance_dirs") or {}
+    if not dirs.get(label):
+        raise ValueError("实例已移除，请刷新总览。")
+    targets = _instance_targets(cfg)
+    target = targets[label]
+    if list(targets.values()).count(target) > 1:
+        raise ValueError("请为不同实例选择各自的启动文件。")
+    if not target.is_absolute() or target.suffix.lower() != ".exe" or not target.is_file():
+        raise ValueError("请在设置中检查该实例的启动文件。")
+    # The dashboard snapshot may predate a manual start outside the manager.
+    for proc in psutil.process_iter(["name", "exe"]):
+        if _instance_for_exe(dirs, targets, proc.info["exe"], proc.info["name"] or "") == label:
+            return
+    subprocess.Popen([str(target)], cwd=str(target.parent))
+
+
+class _LaunchSignals(QObject):
+    finished = Signal(str, str)
+
+
+class InstanceLaunchWorker(QRunnable):
+    def __init__(self, base_dir: Path, label: str):
+        super().__init__()
+        self.base_dir = base_dir
+        self.label = label
+        self.signals = _LaunchSignals()
+
+    def run(self) -> None:
+        error = ""
+        try:
+            launch_instance(self.base_dir, self.label)
+        except Exception as exc:
+            error = str(exc)
+        self.signals.finished.emit(self.label, error)
+
+
 def _service_host_name(cmdline: tuple[str, ...]) -> str:
     """Return the concrete Windows service hosted by one svchost process."""
     values = [str(value).strip() for value in cmdline]
@@ -110,6 +171,7 @@ def _service_host_name(cmdline: tuple[str, ...]) -> str:
 def _build_snapshot(cfg: dict, rows: list[dict], disk_path: Path | None = None) -> ProcessSnapshot:
     instance_dirs = {str(key): str(value) for key, value in (cfg.get("maa_instance_dirs") or {}).items()}
     aliases = {str(key): str(value).strip() for key, value in (cfg.get("maa_instance_aliases") or {}).items()}
+    targets = _instance_targets(cfg)
     instance_pids: dict[str, list[int]] = {label: [] for label in instance_dirs}
     mumu_names = {str(value).lower() for value in (cfg.get("mumu_process_names") or ())}
     agent_pid = None
@@ -124,13 +186,9 @@ def _build_snapshot(cfg: dict, rows: list[dict], disk_path: Path | None = None) 
             agent_pid = row["pid"]
         group_key = f"app:{name}"
         group_name = str(row.get("name") or "未知程序")
-        matched_instance = ""
-        if name == "maa.exe":
-            for label, directory in instance_dirs.items():
-                if _path_is_below(row["exe"], directory):
-                    instance_pids[label].append(row["pid"])
-                    matched_instance = label
-                    break
+        matched_instance = _instance_for_exe(instance_dirs, targets, row["exe"], name)
+        if matched_instance:
+            instance_pids[matched_instance].append(row["pid"])
         is_mumu = name in mumu_names or name.startswith(("mumu", "nemu"))
         if is_mumu:
             mumu_count += 1
