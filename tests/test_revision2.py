@@ -303,6 +303,12 @@ class AgentLogicTests(unittest.TestCase):
             self.assertEqual(len(sent), 0)
             self.assertFalse(agent.load_pending_issues("MAA1")["issues"])
 
+    def test_log_keeps_unicode_when_console_cannot_encode_it(self):
+        import io
+        with isolated_agent() as base, patch.object(sys, "stdout", io.TextIOWrapper(io.BytesIO(), encoding="cp1252")):
+            agent.log("可能漏跑")
+            self.assertIn("可能漏跑", (base / "logs" / "agent.log").read_text(encoding="utf-8"))
+
     def test_expected_tasks_require_timer_and_success_and_keep_named_fights_separate(self):
         for case in ("timer", "manual", "disabled", "failed", "incomplete", "wrong_id", "unreadable"):
             with self.subTest(case=case), isolated_agent() as base:

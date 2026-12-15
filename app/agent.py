@@ -131,7 +131,11 @@ def ai_config(name):
 
 def log(msg):
     line = f"[{now_str()}] {msg}"
-    print(line)
+    try:
+        print(line)
+    except UnicodeEncodeError:
+        # Redirected Windows consoles may use a legacy code page.
+        print(line.encode("ascii", "backslashreplace").decode("ascii"))
     with open(LOG_DIR / "agent.log", "a", encoding="utf-8") as f:
         f.write(line + "\n")
 
