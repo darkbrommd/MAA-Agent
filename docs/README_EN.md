@@ -77,7 +77,7 @@ AI analysis is off by default. To enable it, configure an OpenAI-compatible Chat
 
 ## Quick start
 
-[What’s new in v2.1.0](RELEASE_NOTES_v2.1.0.md) · Launch MAA from the dashboard and investigate unexpected exits with local diagnostic logs.
+[What’s new in v2.2.0](RELEASE_NOTES_v2.2.0.md) · Check for missing tasks after scheduled runs, choose what to monitor per account, and save settings automatically.
 
 First, [install and configure MAA](https://docs.maa.plus/en-us/manual/install.html). Run a task manually to make sure it works.
 
