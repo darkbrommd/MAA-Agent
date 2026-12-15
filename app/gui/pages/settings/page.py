@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from copy import deepcopy
 from pathlib import Path
@@ -198,7 +199,13 @@ class SettingsPage(QWidget):
         self.service.failed.connect(self._service_failed)
         self.service.busy_changed.connect(self._set_busy)
         self._snapshot: dict = {}
-        self._pending_save: dict | None = None
+        self._pending: list[tuple[dict, dict]] = []
+        self._baseline = {}
+        self._ready = False
+        self._autosave = QTimer(self)
+        self._autosave.setSingleShot(True)
+        self._autosave.setInterval(550)
+        self._autosave.timeout.connect(self._save)
         self._loading = False
         self._dirty = False
         self._line_edits: dict[str, QLineEdit] = {}
@@ -224,7 +231,7 @@ class SettingsPage(QWidget):
         title = QLabel("设置")
         title.setObjectName("PageTitle")
         outer.addWidget(title)
-        subtitle = QLabel("改好后点击右下角保存就可以。")
+        subtitle = QLabel("更改会自动保存。后台会在下次检查时使用新设置。")
         subtitle.setObjectName("MutedLabel")
         subtitle.setWordWrap(True)
         outer.addWidget(subtitle)
@@ -262,13 +269,16 @@ class SettingsPage(QWidget):
         self.save_status = QLabel("正在加载设置…")
         self.save_status.setObjectName("MutedLabel")
         footer_layout.addWidget(self.save_status, 1)
-        self.discard_button = QPushButton("放弃更改")
+        self.save_status.setWordWrap(True)
+        self.save_status.setTextFormat(Qt.PlainText)
+        self.discard_button = QPushButton("撤销未保存的修改")
         self.discard_button.clicked.connect(self._discard)
-        self.save_button = QPushButton("保存")
-        self.save_button.setObjectName("PrimaryButton")
-        self.save_button.clicked.connect(self._save)
+        self.discard_button.hide()
         footer_layout.addWidget(self.discard_button)
-        footer_layout.addWidget(self.save_button)
+        self.retry_button = QPushButton("重试")
+        self.retry_button.clicked.connect(self._save)
+        self.retry_button.hide()
+        footer_layout.addWidget(self.retry_button)
         outer.addWidget(footer)
         row = int(self.page_state.get("section", 0) or 0)
         self.section_list.setCurrentRow(max(0, min(row, len(SECTIONS) - 1)))
@@ -314,6 +324,7 @@ class SettingsPage(QWidget):
     def _add_line(self, form: QFormLayout, label: str, key: str, *, secret: bool = False) -> QLineEdit:
         edit = QLineEdit()
         edit.setObjectName("SecretField" if secret else "")
+        edit.setAccessibleName(label)
         if secret:
             edit.setEchoMode(QLineEdit.EchoMode.Password)
         edit.textEdited.connect(self._mark_dirty)
@@ -467,9 +478,19 @@ class SettingsPage(QWidget):
                 selected.setdefault(label, {}).setdefault(profile, []).append(key)
         return selected
 
-    def _refresh_tasks(self, *, saved=False):
+    def _enable_tasks(self, enabled):
+        self.task_panel.setVisible(enabled)
+        if enabled:
+            self._refresh_tasks()
+
+    def _refresh_tasks(self, *, saved=False, reset=None):
         if saved:
             self._inactive_tasks = {}
+            self._watch = dict(self._snapshot.get("expected_task_watch") or {})
+            existing = self._snapshot.get("expected_tasks") or {}
+            previous_labels = (self._snapshot.get("maa_instance_dirs") or {}).keys() if self._snapshot.get("enable_expected_tasks") else ()
+            self._initialized = set(self._snapshot.get("expected_tasks_initialized", previous_labels))
+            self._initialized.update(existing)
         selected = (self._snapshot.get("expected_tasks") or {}) if saved else self._task_selection()
         if not self.instance_count.currentIndex() and "MAA2" in selected:
             self._inactive_tasks = selected["MAA2"]
@@ -477,8 +498,11 @@ class SettingsPage(QWidget):
             selected["MAA2"] = self._inactive_tasks
             self._inactive_tasks = {}
         self.task_boxes = {}
+        self.watch_boxes = {}
         while self.task_layout.count():
-            self.task_layout.takeAt(0).widget().deleteLater()
+            old = self.task_layout.takeAt(0).widget()
+            old.hide()
+            old.deleteLater()
         for label, fields in self.instance_fields.items():
             if label == "MAA2" and not self.instance_count.currentIndex():
                 continue
@@ -493,56 +517,116 @@ class SettingsPage(QWidget):
                 _, profiles = read_profiles(path)
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 profiles = {}
-            previous = selected.get(label, {}) if isinstance(selected, dict) else {}
-            if not profiles:
-                self.task_layout.addWidget(QLabel(f"{title} · 未读到任务，请检查 MAA 目录后刷新。"))
-            for profile in dict.fromkeys([*profiles, *previous]):
-                tasks = profiles.get(profile, {})
-                chosen = previous.get(profile, [])
-                group = QWidget()
-                grid = QGridLayout(group)
-                grid.setContentsMargins(0, 4, 0, 4)
-                heading = QLabel(f"{title} · {profile}")
-                heading.setTextFormat(Qt.PlainText)
-                grid.addWidget(heading, 0, 0, 1, 2)
-                for index, key in enumerate(dict.fromkeys([*tasks, *chosen])):
-                    name = key.partition(":")[2]
-                    rows = tasks.get(key, [])
-                    note = ""
-                    if not rows:
-                        note = "（未找到，暂停检查）"
-                    elif key == ANY_FIGHT:
-                        note = "（至少一项）"
-                    elif len(rows) > 1:
-                        note = "（同名任一项）"
-                    elif rows[0].get("UseWeeklySchedule"):
-                        note = "（跟随周计划）"
-                    box = QCheckBox((name + note).replace("&", "&&"))
-                    box.setToolTip(name + note)
-                    box.setMinimumWidth(0)
-                    box.setChecked(key in chosen)
-                    box.toggled.connect(self._mark_dirty)
-                    self.task_boxes[label, profile, key] = box
-                    grid.addWidget(box, 1 + index // 2, index % 2)
-                self.task_layout.addWidget(group)
+            previous = selected.get(label, {})
+            if profiles and (reset == label or (not saved and label not in self._initialized and
+                              self._toggles["enable_expected_tasks"][0].isChecked())):
+                previous = {
+                    profile: [key for key, rows in tasks.items()
+                              if key != ANY_FIGHT and any(row.get("IsEnable") is True for row in rows)]
+                    for profile, tasks in profiles.items()
+                }
+                self._initialized.add(label)
+                self._mark_dirty()
+            self._task_card(label, title, profiles, previous)
+
+    def _task_card(self, label, title, profiles, previous):
+        card = QFrame()
+        card.setObjectName("TaskAccount")
+        body = QVBoxLayout(card)
+        body.setContentsMargins(14, 12, 14, 14)
+        body.setSpacing(10)
+        header = QHBoxLayout()
+        heading = QLabel(title)
+        heading.setTextFormat(Qt.PlainText)
+        heading.setObjectName("CardTitle")
+        header.addWidget(heading, 1)
+        watch = QCheckBox("检查这个账号")
+        watch.setObjectName("AccountWatch")
+        watch.setChecked(self._watch.get(label, True))
+        self.watch_boxes[label] = watch
+        header.addWidget(watch)
+        body.addLayout(header)
+        panel = QWidget()
+        rows_layout = QVBoxLayout(panel)
+        rows_layout.setContentsMargins(0, 0, 0, 0)
+        panel.setVisible(watch.isChecked())
+        watch.toggled.connect(panel.setVisible)
+        watch.toggled.connect(lambda checked: self._watch_changed(label, checked))
+        if not profiles:
+            hint = QLabel("暂时读不到任务。请检查 MAA 目录，再刷新列表。")
+            hint.setWordWrap(True)
+            rows_layout.addWidget(hint)
+        groups = list(dict.fromkeys([*profiles, *previous]))
+        for profile in groups:
+            tasks = profiles.get(profile, {})
+            chosen = previous.get(profile, [])
+            if len(groups) > 1 or profile != "Default":
+                caption = QLabel("配置 · " + profile)
+                caption.setTextFormat(Qt.PlainText)
+                caption.setObjectName("MutedLabel")
+                rows_layout.addWidget(caption)
+            grid = QGridLayout()
+            grid.setSpacing(6)
+            grid.setColumnStretch(0, 1)
+            grid.setColumnStretch(1, 1)
+            for index, key in enumerate(dict.fromkeys([*tasks, *chosen])):
+                name = key.partition(":")[2]
+                rows = tasks.get(key, [])
+                note = ""
+                if not rows:
+                    note = "（未找到，暂停检查）"
+                elif key == ANY_FIGHT:
+                    note = "（至少一项）"
+                elif len(rows) > 1:
+                    note = "（同名任一项）"
+                elif rows[0].get("UseWeeklySchedule"):
+                    note = "（按周计划）"
+                box = QCheckBox((name + note).replace("&", "&&"))
+                box.setObjectName("TaskChoice")
+                box.setMinimumWidth(0)
+                box.setToolTip(name + note)
+                box.setChecked(key in chosen)
+                box.toggled.connect(lambda _, account=label: self._task_changed(account))
+                self.task_boxes[label, profile, key] = box
+                grid.addWidget(box, index // 2, index % 2)
+            rows_layout.addLayout(grid)
+        restore = QPushButton("按 MAA 当前勾选重置")
+        restore.setToolTip("只重置这个账号的检查项，不会改动 MAA。")
+        restore.clicked.connect(lambda: self._refresh_tasks(reset=label))
+        restore.setEnabled(bool(profiles))
+        rows_layout.addWidget(restore, 0, Qt.AlignLeft)
+        body.addWidget(panel)
+        self.task_layout.addWidget(card)
+
+    def _task_changed(self, label):
+        self._initialized.add(label)
+        self._mark_dirty()
+
+    def _watch_changed(self, label, checked):
+        self._watch[label] = checked
+        self._mark_dirty()
 
     def _build_monitoring(self) -> QWidget:
         page, layout = self._section("提醒设置")
         card, body = self._card("定时任务漏跑提醒")
-        toggle = self._add_toggle(body, "定时运行成功后，检查以下任务是否执行", "enable_expected_tasks",
-                                  "只检查勾选项，忽略手动运行。即使在 MAA 中取消勾选，仍会检查。启用 Bark 后可收到手机提醒。")
+        toggle = self._add_toggle(body, "定时跑完后，有任务没跑就提醒我", "enable_expected_tasks",
+                                  "首次开启会沿用 MAA 的勾选，之后可以单独调整。手动运行时不检查。")
         self._inactive_tasks = {}
+        self._initialized = set()
+        self._watch = {}
         self.task_boxes = {}
         self.task_panel = QWidget()
         panel = QVBoxLayout(self.task_panel)
         panel.setContentsMargins(0, 0, 0, 0)
         refresh = QPushButton("从 MAA 刷新任务列表")
+        refresh.setToolTip("更新任务名称和列表，保留你在这里的勾选。")
         refresh.clicked.connect(lambda: self._refresh_tasks())
         panel.addWidget(refresh, 0, Qt.AlignLeft)
         self.task_layout = QVBoxLayout()
+        self.task_layout.setSpacing(16)
         panel.addLayout(self.task_layout)
         body.addWidget(self.task_panel)
-        toggle.toggled.connect(self.task_panel.setVisible)
+        toggle.toggled.connect(self._enable_tasks)
         layout.addWidget(card)
         memory, memory_layout = self._card("内存不足提醒")
         self._add_toggle(memory_layout, "内存占用过高时提醒我", "enable_memory_alert")
@@ -760,6 +844,14 @@ class SettingsPage(QWidget):
         finally:
             self._loading = False
         self._dirty = False
+        self._ready = True
+        self._autosave.stop()
+        self.discard_button.hide()
+        self.retry_button.hide()
+        try:
+            self._baseline = self._collect()
+        except (TypeError, ValueError):
+            self._baseline = deepcopy(data)
         self.save_status.setText("设置已加载。")
 
     def _collect(self) -> dict:
@@ -772,12 +864,14 @@ class SettingsPage(QWidget):
         int_fields.update(key for key, kind in self._timing_kinds.items() if kind == "int")
         for key, edit in self._line_edits.items():
             text = edit.text().strip()
-            if key in int_fields:
-                if text:
-                    data[key] = int(text)
-            elif key in float_fields:
-                if text:
-                    data[key] = float(text)
+            if key in int_fields or key in float_fields:
+                try:
+                    data[key] = int(text) if key in int_fields else float(text)
+                    if not math.isfinite(data[key]):
+                        raise ValueError
+                except (ValueError, OverflowError):
+                    edit_label = edit.accessibleName() or "数字设置"
+                    raise ValueError(f"{edit_label}需要填写有效数字。") from None
             else:
                 data[key] = text
         for key, spin in self._spin_boxes.items():
@@ -798,6 +892,8 @@ class SettingsPage(QWidget):
         if any(not value for value in directories.values()):
             raise ValueError("请填写每个 MAA 所在的文件夹。")
         data["expected_tasks"] = self._task_selection()
+        data["expected_task_watch"] = dict(self._watch)
+        data["expected_tasks_initialized"] = sorted(self._initialized)
         data["maa_instance_dirs"] = directories
         data["maa_instance_aliases"] = aliases
         previous_dirs = self._snapshot.get("maa_instance_dirs") or {}
@@ -861,45 +957,73 @@ class SettingsPage(QWidget):
         return data
 
     def _mark_dirty(self, *_args) -> None:
-        if self._loading:
+        if self._loading or not self._ready:
             return
         self._dirty = True
-        self.save_status.setText("有改动还没有保存。")
+        self.save_status.setText("等待自动保存…")
+        self.retry_button.hide()
+        self._autosave.start()
 
     def _discard(self) -> None:
         self._load_snapshot(self._snapshot)
-        self.save_status.setText("已恢复为上次保存的内容。")
+        self.save_status.setText("已恢复到上次保存的设置。")
 
     def _save(self) -> None:
+        if not self._ready:
+            self.service.load()
+            return
+        self._autosave.stop()
         try:
             data = self._collect()
         except (TypeError, ValueError) as exc:
-            QMessageBox.warning(self, "还有内容需要修改", str(exc))
+            self.save_status.setText(f"尚未保存。{exc}")
+            self.discard_button.setVisible(not self._pending)
             return
-        self._pending_save = deepcopy(data)
-        self.service.save(data)
+        # Also include changes that reverse an edit still being written.
+        previous = self._pending[-1][0] if self._pending else self._baseline
+        changes = {k: v for k, v in data.items()
+                   if v != previous.get(k) or v != self._baseline.get(k)}
+        self._dirty = False
+        self.discard_button.hide()
+        self.retry_button.hide()
+        if not changes:
+            self.save_status.setText("正在保存…" if self._pending else "已自动保存。")
+            return
+        self._pending.append((data, changes))
+        self.save_status.setText("正在保存…")
+        self.service.save(changes, merge=True)
+
+    def flush_settings(self) -> None:
+        if self._dirty:
+            self._save()
+        self.service.wait()
 
     def _set_busy(self, busy: bool) -> None:
-        self.save_button.setEnabled(not busy)
-        self.discard_button.setEnabled(not busy)
-        self.section_list.setEnabled(not busy)
-        self.section_stack.setEnabled(not busy)
-        if busy:
-            self.save_status.setText("正在保存…")
+        if not self._ready:
+            self.section_list.setEnabled(not busy)
+            self.section_stack.setEnabled(not busy)
 
     def _save_finished(self, _path: Path) -> None:
-        if self._pending_save is not None:
-            self._snapshot = self._pending_save
-        self._pending_save = None
-        self._inactive_tasks = {}
-        self._dirty = False
-        self.save_status.setText("已保存。")
+        self._baseline, changes = self._pending.pop(0)
+        self._snapshot.update(changes)
+        if not self._pending and not self._dirty:
+            self.save_status.setText("已自动保存。")
+        elif self._dirty and not self._autosave.isActive():
+            self._autosave.start()
         self.config_saved.emit()
 
     def _service_failed(self, message: str) -> None:
-        self._pending_save = None
-        self.save_status.setText("保存失败。")
-        QMessageBox.warning(self, "没有保存成功", message)
+        if self._pending:
+            self._pending.pop(0)
+            if self._pending:
+                return
+            self._dirty = True
+            self.discard_button.show()
+            self.save_status.setText("保存失败，请检查设置文件是否可写。")
+        else:
+            self.section_stack.setEnabled(False)
+            self.save_status.setText("无法读取设置，请检查设置文件后重试。")
+        self.retry_button.show()
 
     def _show_preview(self, name: str) -> None:
         self._selected_preview = name
@@ -950,9 +1074,9 @@ class SettingsPage(QWidget):
                 toggle.set_theme(theme)
 
     def on_activated(self) -> None:
-        if self._snapshot and not self._dirty and self.section_stack.currentIndex() == 1:
+        if self._snapshot and not self._pending and not self._dirty and self.section_stack.currentIndex() == 1:
             self._refresh_tasks(saved=True)
 
     def close(self) -> bool:
-        self.service.wait()
+        self.flush_settings()
         return super().close()

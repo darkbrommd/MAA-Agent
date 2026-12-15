@@ -233,6 +233,9 @@ class MainWindow(QMainWindow):
             event.ignore()
             self.hide_to_tray()
             return
+        settings = self._pages.get("settings")
+        if settings is not None:
+            settings.flush_settings()
         self.app_state.flush()
         self.process_service.wait()
         for page in self._pages.values():

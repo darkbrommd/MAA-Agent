@@ -414,6 +414,82 @@ class GuiV2Tests(unittest.TestCase):
             self.assertFalse(any(k[0] == "MAA2" for k in page.task_boxes))
             page.close()
 
+    def test_monitoring_import_reset_account_switch_and_autosave(self):
+        from gui.pages.settings.page import SettingsPage
+        from gui.services.config_service import load_config_file
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            maa = base / "queue.json"
+            profiles = {"Default": {"TaskQueue": [
+                {"TaskType": "Fight", "Name": "活动", "IsEnable": True},
+                {"TaskType": "Fight", "Name": "日常", "IsEnable": False}]}}
+            maa.write_text(json.dumps({"Configurations": profiles}))
+            config = {"maa_instance_dirs": {"MAA1": str(base), "MAA2": str(base / "other")},
+                      "maa_gui_config_paths": {"MAA1": str(maa), "MAA2": str(maa)}}
+            atomic_save_config_file(base, config)
+            page = SettingsPage(base, {"section": 1}, "light")
+            page.service.wait()
+            process_events()
+            page._autosave.setInterval(10)
+            def enable(value):
+                switch = page._toggles["enable_expected_tasks"][0]
+                switch.setChecked(value)
+                switch.toggled.emit(value)
+            enable(True)
+            process_events()
+            page.service.wait()
+            process_events()
+            self.assertEqual(load_config_file(base)["expected_tasks"]["MAA1"], {"Default": ["Fight:活动"]})
+            self.assertFalse(any("Default" in w.text() for w in page.findChildren(QLabel)))
+            page.task_boxes["MAA1", "Default", "Fight:活动"].click()
+            page.watch_boxes["MAA2"].click()
+            enable(False)
+            enable(True)
+            self.assertNotIn("MAA1", page._task_selection())
+            self.assertFalse(page.watch_boxes["MAA2"].isChecked())
+            page._refresh_tasks(reset="MAA1")
+            page.flush_settings()
+            process_events()
+            saved = load_config_file(base)
+            self.assertEqual(saved["expected_tasks"]["MAA1"], {"Default": ["Fight:活动"]})
+            self.assertFalse(saved["expected_task_watch"]["MAA2"])
+            self.assertEqual(saved["expected_tasks"]["MAA2"], {"Default": ["Fight:活动"]})
+            saved["schedule_day_start_time"] = "05:00"
+            atomic_save_config_file(base, saved)
+            page.task_boxes["MAA1", "Default", "Fight:活动"].click()
+            page._save()
+            page.task_boxes["MAA1", "Default", "Fight:活动"].click()
+            page.close()
+            process_events()
+            saved = load_config_file(base)
+            self.assertEqual(saved["schedule_day_start_time"], "05:00")
+            self.assertIn("MAA1", saved["expected_tasks"])
+
+    def test_autosave_rejects_invalid_edits_and_recovers(self):
+        from gui.pages.settings.page import SettingsPage
+        from gui.services.config_service import load_config_file
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            config = {"maa_instance_dirs": {"MAA1": str(base)}, "bark_retry_attempts": 60}
+            atomic_save_config_file(base, config)
+            page = SettingsPage(base, {}, "dark")
+            page.service.wait()
+            process_events()
+            page._autosave.setInterval(10)
+            edit = page._line_edits["bark_retry_attempts"]
+            edit.setText("-1")
+            edit.textEdited.emit("-1")
+            process_events()
+            self.assertIn("尚未保存", page.save_status.text())
+            self.assertEqual(load_config_file(base), config)
+            edit.setText("20")
+            edit.textEdited.emit("20")
+            process_events()
+            page.service.wait()
+            process_events()
+            self.assertEqual(load_config_file(base)["bark_retry_attempts"], 20)
+            page.close()
+
     def test_settings_syncs_proxy_toggles_hides_maa2_and_masks_keys(self):
         with tempfile.TemporaryDirectory() as temporary:
             base_dir = Path(temporary)
@@ -461,8 +537,8 @@ class GuiV2Tests(unittest.TestCase):
             self.assertEqual(page.memory_available.megabytes(), 1536)
             self.assertEqual([picker.time() for _row, picker in page._news_time_rows], ["00:05", "12:05"])
             self.assertEqual(
-                next(label.text() for label in page.findChildren(QLabel) if "右下角保存" in label.text()),
-                "改好后点击右下角保存就可以。",
+                next(label.text() for label in page.findChildren(QLabel) if "更改会自动保存" in label.text()),
+                "更改会自动保存。后台会在下次检查时使用新设置。",
             )
             visible_copy = "\n".join(
                 [widget.text() for widget in page.findChildren(QLabel)]

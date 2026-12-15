@@ -111,6 +111,8 @@ def queue_evidence(text, started, finished, ids):
 
 
 def missing_tasks(cfg, label, path, rec, payload):
+    if not (cfg.get("expected_task_watch") or {}).get(label, True):
+        return []
     rules = (cfg.get("expected_tasks") or {}).get(label)
     ids = payload.get("finished_tasks")
     if not rules or not ids or set(ids) != set(rec.get("completed_ids", [])):
@@ -145,12 +147,12 @@ def missing_tasks(cfg, label, path, rec, payload):
         if not expected_today(tasks[key], root["Configurations"][profile], when):
             continue
         name = logged.partition(":")[2]
-        reason = "未勾选" if listed[logged] == "false" else "已跳过" if name in skipped else "未见执行记录"
+        reason = "未勾选" if listed[logged] == "false" else "已跳过" if name in skipped else "没看到运行记录"
         result.append(f"{name}（{reason}）")
         specific_fight_missing |= key.startswith("Fight:")
     if (ANY_FIGHT in selected and ANY_FIGHT in tasks and not specific_fight_missing
             and any(k.startswith("Fight:") for k in listed)
             and not any(k.startswith("Fight:") for k in ran)
             and expected_today(tasks[ANY_FIGHT], root["Configurations"][profile], when)):
-        result.append("理智作战（所有作战项均未见执行记录）")
+        result.append("理智作战（没有作战任务运行）")
     return result

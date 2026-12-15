@@ -375,6 +375,9 @@ class AgentLogicTests(unittest.TestCase):
             rec = {"started_at": stamp, "completed_at": stamp, "completed_ids": [7]}
             args = (cfg, "MAA1", base / "asst.log", rec, {"finished_tasks": [7]})
             self.assertEqual(len(missing_tasks(*args)), 1)
+            cfg["expected_task_watch"] = {"MAA1": False}
+            self.assertEqual(missing_tasks(*args), [])
+            cfg["expected_task_watch"] = {"MAA1": True}
             cfg["expected_tasks"]["MAA1"] = {"A": [ANY_FIGHT], "B": ["Fight:旧名称"]}
             self.assertEqual(missing_tasks(*args), [])
 

@@ -3,12 +3,16 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from threading import Lock
 from copy import deepcopy
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 
 from project_paths import config_path
+
+
+_write_lock = Lock()
 
 
 def load_config_file(base_dir: Path) -> dict:
@@ -62,15 +66,19 @@ class _LoadWorker(QRunnable):
 
 
 class _SaveWorker(QRunnable):
-    def __init__(self, base_dir: Path, data: dict, signals: _WorkerSignals):
+    def __init__(self, base_dir: Path, data: dict, signals: _WorkerSignals, merge: bool):
         super().__init__()
         self.base_dir = Path(base_dir)
         self.data = deepcopy(data)
+        self.merge = merge
         self.signals = signals
 
     def run(self) -> None:
         try:
-            path = atomic_save_config_file(self.base_dir, self.data)
+            with _write_lock:
+                data = load_config_file(self.base_dir) if self.merge else {}
+                data.update(self.data)
+                path = atomic_save_config_file(self.base_dir, data)
             self.signals.saved.emit(path)
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             self.signals.failed.emit(str(exc))
@@ -96,9 +104,9 @@ class ConfigService(QObject):
         self.busy_changed.emit(True)
         self._pool.start(_LoadWorker(self.base_dir, self._signals))
 
-    def save(self, data: dict) -> None:
+    def save(self, data: dict, *, merge: bool = False) -> None:
         self.busy_changed.emit(True)
-        self._pool.start(_SaveWorker(self.base_dir, data, self._signals))
+        self._pool.start(_SaveWorker(self.base_dir, data, self._signals, merge))
 
     def _loaded(self, data: dict) -> None:
         self.busy_changed.emit(False)

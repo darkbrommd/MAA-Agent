@@ -4,6 +4,8 @@
   "enable_bark": false,
   "enable_expected_tasks": false,
   "expected_tasks": {},
+  "expected_task_watch": {},
+  "expected_tasks_initialized": [],
   "bark_retry_attempts": 3,
   "bark_retry_sleep_seconds": 3,
   "bark_retry_infinite": false,

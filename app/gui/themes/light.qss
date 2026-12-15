@@ -64,3 +64,11 @@ QSplitter::handle:hover {{ background: {accent}; }}
 QFrame#ScheduleDayLine {{ color: {border}; background: {border}; max-height: 1px; border: 0; }}
 QPlainTextEdit {{ font-family: "Cascadia Mono", "Consolas"; font-size: 13px; }}
 QToolTip {{ background: {card}; color: {text}; border: 1px solid {border}; padding: 5px; }}
+
+QFrame#TaskAccount {{ background: {background}; border: 1px solid {border}; border-radius: 12px; }}
+QCheckBox#TaskChoice {{ background: {card}; border: 1px solid {border}; border-radius: 7px; padding: 7px 9px; spacing: 7px; }}
+QCheckBox#TaskChoice:checked {{ background: #E8F2FF; }}
+QCheckBox#TaskChoice:hover, QCheckBox#TaskChoice:focus {{ border-color: {accent}; }}
+QCheckBox#AccountWatch {{ spacing: 7px; }}
+QCheckBox#TaskChoice::indicator, QCheckBox#AccountWatch::indicator {{ width: 16px; height: 16px; border-radius: 5px; border: 1px solid {muted}; background: {card}; }}
+QCheckBox#TaskChoice::indicator:checked, QCheckBox#AccountWatch::indicator:checked {{ background: #2876C8; border-color: #2876C8; image: url("{task_tick}"); }}

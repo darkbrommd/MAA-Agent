@@ -111,7 +111,6 @@ class SchedulePage(QWidget):
         self.service.loaded.connect(self._on_loaded)
         self.service.failed.connect(self._on_failed)
         self.day_start_service = ConfigService(self.base_dir, self)
-        self.day_start_service.loaded.connect(self._save_day_start_loaded)
         self.day_start_service.saved.connect(self._day_start_saved)
         self.day_start_service.failed.connect(self._day_start_failed)
         self.model = ScheduleModel(self)
@@ -367,14 +366,7 @@ class SchedulePage(QWidget):
         self._pending_day_start = self.day_start_picker.time()
         self.day_start_apply.setEnabled(False)
         self.day_start_apply.setText("保存中…")
-        self.day_start_service.load()
-
-    def _save_day_start_loaded(self, data: dict) -> None:
-        if not self._pending_day_start:
-            return
-        updated = dict(data)
-        updated["schedule_day_start_time"] = self._pending_day_start
-        self.day_start_service.save(updated)
+        self.day_start_service.save({"schedule_day_start_time": self._pending_day_start}, merge=True)
 
     def _day_start_saved(self, _path: Path) -> None:
         self._pending_day_start = ""

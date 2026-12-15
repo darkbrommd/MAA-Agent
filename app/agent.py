@@ -1990,10 +1990,12 @@ def check_expected_tasks(label, path, rec, payload):
             return
         alias = (cfg.get("maa_instance_aliases") or {}).get(label)
         title = f"{alias}（{label}）" if alias else label
-        summary = f"{title} {rec['occurrence']} 定时队列已结束，可能漏跑：{'、'.join(missing)}"
+        summary = f"{title} {rec['occurrence']} 的定时任务跑完了，但这些任务可能漏跑了：{'、'.join(missing)}"
         log(summary)
         add_daily_alert(summary, label=label)
-        bark(f"{title} 定时任务可能漏跑", summary + "\n请检查一键长草的勾选和周计划，必要时手动补跑。",
+        body = (f"{rec['occurrence'][-5:]} 的定时任务跑完了，但以下任务可能没跑：\n"
+                + "\n".join(missing) + "\n请检查 MAA「一键长草」里的勾选和周计划，需要的话手动补跑。")
+        bark(f"{title} 可能漏跑了任务", body,
              level="active", alert_name=f"expected_tasks_{label}")
     except Exception as exc:
         # Optional diagnostics must never interrupt existing failure handling.

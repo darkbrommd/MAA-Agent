@@ -33,6 +33,7 @@ class ThemeTokens:
     def mapping(self) -> dict[str, str]:
         values = asdict(self)
         values["combo_arrow"] = resource_path("assets", "icons", "chevron-down.svg").as_posix()
+        values["task_tick"] = resource_path("assets", "icons", "task-tick.svg").as_posix()
         return values
 
 
