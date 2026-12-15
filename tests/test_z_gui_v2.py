@@ -375,6 +375,45 @@ class GuiV2Tests(unittest.TestCase):
             self.assertTrue(wizard.bark_key.isHidden())
             wizard.reject()
 
+    def test_expected_task_picker_imports_disabled_rows_and_keeps_profile_choices(self):
+        from gui.pages.settings.page import SettingsPage
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            (base / "config").mkdir()
+            maa = base / "queue.json"
+            task = {"TaskType": "Fight", "Name": "活动", "IsEnable": False}
+            profiles = {"A": {"TaskQueue": [task, {"TaskType": "DepotMaintain", "Name": ""}]},
+                        "B": {"TaskQueue": [task]}}
+            maa.write_text(json.dumps({"Configurations": profiles}))
+            config = {"maa_instance_dirs": {"MAA1": str(base), "MAA2": str(base / "other")},
+                      "maa_gui_config_paths": {"MAA1": str(maa), "MAA2": str(maa)}}
+            atomic_save_config_file(base, config)
+            page = SettingsPage(base, {}, "dark")
+            page.service.wait()
+            process_events()
+            self.assertTrue(page.task_panel.isHidden())
+            toggle = page._toggles["enable_expected_tasks"][0]
+            toggle.setChecked(True)
+            toggle.toggled.emit(True)
+            self.assertFalse(page.task_panel.isHidden())
+            self.assertEqual(len(page.task_boxes), 10)
+            key = ("MAA2", "B", "Fight:活动")
+            page.task_boxes[key].setChecked(True)
+            page._refresh_tasks()
+            data = page._collect()
+            self.assertTrue(data["enable_expected_tasks"])
+            self.assertEqual(data["expected_tasks"], {"MAA2": {"B": ["Fight:活动"]}})
+            page._load_snapshot(data)
+            self.assertTrue(page.task_boxes[key].isChecked())
+            task["Name"] = "新活动"
+            maa.write_text(json.dumps({"Configurations": profiles}))
+            page._refresh_tasks()
+            self.assertIn("暂停检查", page.task_boxes[key].text())
+            self.assertFalse(page.task_boxes["MAA2", "B", "Fight:新活动"].isChecked())
+            page.instance_count.setCurrentIndex(0)
+            self.assertFalse(any(k[0] == "MAA2" for k in page.task_boxes))
+            page.close()
+
     def test_settings_syncs_proxy_toggles_hides_maa2_and_masks_keys(self):
         with tempfile.TemporaryDirectory() as temporary:
             base_dir = Path(temporary)

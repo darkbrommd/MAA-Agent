@@ -303,6 +303,86 @@ class AgentLogicTests(unittest.TestCase):
             self.assertEqual(len(sent), 0)
             self.assertFalse(agent.load_pending_issues("MAA1")["issues"])
 
+    def test_expected_tasks_require_timer_and_success_and_keep_named_fights_separate(self):
+        for case in ("timer", "manual", "disabled", "failed", "incomplete", "wrong_id", "unreadable"):
+            with self.subTest(case=case), isolated_agent() as base:
+                now = datetime.now().replace(second=0, microsecond=0)
+                stamp = now.strftime("%Y-%m-%d %H:%M:%S")
+                cfg_file = base / "gui.new.json"
+                tasks = [{"TaskType": "Fight", "Name": n} for n in ("每周", "活动")]
+                tasks.append({"TaskType": "Recruit", "Name": "公招"})
+                cfg_file.write_text(json.dumps({"Current": "A", "Timers": {"CustomConfig": True,
+                    "List": [{"Config": "A"}]}, "Configurations": {"A": {"TaskQueue": tasks}}}))
+                agent.cfg.update(enable_expected_tasks=case != "disabled",
+                    maa_gui_config_paths={"MAA2": str(cfg_file)}, maa_instance_aliases={"MAA2": "副号"},
+                    expected_tasks={"MAA2": {"A": ["Fight:活动", "Fight:每周", "Recruit:公招", agent.expected_tasks.ANY_FIGHT]}})
+                prefix = f"[{stamp}.010][INF][TaskQueueViewModel] <7> "
+                gui = [] if case == "manual" else [prefix + "Scheduled start: Timer Index: 0"]
+                gui += [prefix + "LinkStart Enter",
+                        prefix + 'Index 0, Type "Fight", Name 每周, IsEnable true',
+                        prefix + 'Index 1, Type "Fight", Name 活动, IsEnable false',
+                        prefix + 'Index 2, Type "Recruit", Name 公招, IsEnable false',
+                        prefix + "开始任务: 每周",
+                        f"[{stamp}.050][INF][AsstProxy] <2> Start Task Chain: Fight, Task ID: "
+                        + ("8" if case == "wrong_id" else "9")]
+                if case != "unreadable":
+                    (base / "gui.log").write_text("\n".join(gui), encoding="utf-8")
+                def event(callback):
+                    data = {"taskchain": "Fight", "taskid": 9, "finished_tasks": [9]}
+                    return f"[{stamp}.040][INF] Assistant::append_callback | {callback} {json.dumps(data)}"
+                path = base / "asst.log"
+                with patch.object(agent, "match_schedule_start", return_value={"datetime": now}), \
+                     patch.object(agent, "bark") as send:
+                    agent.process_log_text("MAA2", path, event("TaskChainStart"))
+                    if case != "incomplete":
+                        terminal = "TaskChainError" if case == "failed" else "TaskChainCompleted"
+                        agent.process_log_text("MAA2", path, event(terminal))
+                    for _ in range(2):
+                        agent.process_log_text("MAA2", path, event("AllTasksCompleted"))
+                    alerts = [c for c in send.call_args_list if "可能漏跑" in c.args[0]]
+                    self.assertEqual(len(alerts), int(case == "timer"))
+                    if alerts:
+                        self.assertIn("活动（未勾选）", alerts[0].args[1])
+                        self.assertIn("公招（未勾选）", alerts[0].args[1])
+                        self.assertNotIn("每周", alerts[0].args[1])
+                        self.assertNotIn("所有作战项", alerts[0].args[1])
+                        self.assertIn("副号", alerts[0].args[0])
+                    state = agent.load_schedule_run_state()["runs"][agent.schedule_run_key("MAA2", now)]
+                    self.assertEqual(state["status"], "failed" if case == "failed" else "completed")
+
+    def test_any_fight_uses_selected_profile_and_ignores_removed_tasks(self):
+        from expected_tasks import ANY_FIGHT, missing_tasks
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            profiles = {"Current": "B", "Timers": {"CustomConfig": True, "List": [{"Config": "B"}]},
+                        "Configurations": {"B": {"TaskQueue": [{"TaskType": "Fight", "Name": "日常"}]}}}
+            (base / "gui.new.json").write_text(json.dumps(profiles))
+            cfg = {"maa_gui_config_paths": {"MAA1": str(base / "gui.new.json")},
+                   "expected_tasks": {"MAA1": {"B": [ANY_FIGHT, "Fight:旧名称"]}}}
+            stamp = "2026-12-14 07:00:00"
+            prefix = f"[{stamp}.000][INF][TaskQueueViewModel] <1> "
+            lines = [prefix + m for m in ("Scheduled start: Timer Index: 0", "LinkStart Enter",
+                     'Index 0, Type "Recruit", Name 公招, IsEnable true',
+                     'Index 1, Type "Fight", Name 日常, IsEnable false', "开始任务: 公招")]
+            lines.append(f"[{stamp}.020][INF][AsstProxy] <2> Start Task Chain: Recruit, Task ID: 7")
+            (base / "gui.log").write_text("\n".join(lines), encoding="utf-8")
+            rec = {"started_at": stamp, "completed_at": stamp, "completed_ids": [7]}
+            args = (cfg, "MAA1", base / "asst.log", rec, {"finished_tasks": [7]})
+            self.assertEqual(len(missing_tasks(*args)), 1)
+            cfg["expected_tasks"]["MAA1"] = {"A": [ANY_FIGHT], "B": ["Fight:旧名称"]}
+            self.assertEqual(missing_tasks(*args), [])
+
+    def test_expected_tasks_follow_server_reset_even_if_maa_checkbox_is_off(self):
+        from datetime import timezone
+        from expected_tasks import expected_today, DAYS
+        tasks = [{"IsEnable": False, "UseWeeklySchedule": True,
+                  "WeeklySchedule": {day: day == "Monday" for day in DAYS}}]
+        monday = datetime(2026, 12, 14, 4, tzinfo=timezone(timedelta(hours=8)))
+        self.assertFalse(expected_today(tasks, {}, monday - timedelta(seconds=1)))
+        self.assertTrue(expected_today(tasks, {}, monday))
+        self.assertTrue(expected_today(tasks, {}, monday + timedelta(hours=21)))
+        self.assertFalse(expected_today(tasks, {}, monday + timedelta(days=1)))
+
     def test_schedule_run_state_completes_after_queue_finishes(self):
         with isolated_agent():
             now=datetime.now().replace(second=0,microsecond=0)

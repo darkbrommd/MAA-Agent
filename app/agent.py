@@ -26,6 +26,7 @@ from resource_history import sample as sample_resource_history
 from resource_whitelist import normalize_resource_whitelist, process_matches as whitelist_process_matches
 from project_paths import config_path, current_entry_path, installation_root
 
+import expected_tasks
 import run_diagnostics
 import psutil
 import requests
@@ -1030,6 +1031,9 @@ def update_schedule_run_progress(label,event_dt,callback,chain=None,payload=None
     taskid=payload.get("taskid")
     if taskid is not None and taskid not in rec.setdefault("taskids",[]):
         rec["taskids"].append(taskid)
+    if callback == "TaskChainCompleted" and cfg.get("enable_expected_tasks") and taskid is not None:
+        if taskid not in rec.setdefault("completed_ids", []):
+            rec["completed_ids"].append(taskid)
     if callback=="AllTasksCompleted":
         rec["status"]="completed"; rec["completed_at"]=event_dt.strftime("%Y-%m-%d %H:%M:%S")
         rec["current_chain"]=None; rec["current_task"]=None
@@ -1564,6 +1568,9 @@ def existing_logs():
 
 
 def label_for_log_path(path):
+    for label, folder in (cfg.get("maa_instance_dirs") or {}).items():
+        if folder and Path(path).parent.parent == Path(folder):
+            return label
     s = str(path).lower()
 
     if "\\maa1\\" in s or "/maa1/" in s:
@@ -1970,6 +1977,26 @@ def _context_for_record(lines,index,radius=5):
     return "\n".join(x.get("raw","") for x in lines[lo:hi])
 
 
+def check_expected_tasks(label, path, rec, payload):
+    if not cfg.get("enable_expected_tasks") or not rec or rec.get("status") != "completed":
+        return
+    try:
+        missing = expected_tasks.missing_tasks(cfg, label, path, rec, payload)
+        if not missing:
+            return
+        alias = (cfg.get("maa_instance_aliases") or {}).get(label)
+        title = f"{alias}（{label}）" if alias else label
+        summary = f"{title} {rec['occurrence']} 定时队列已结束，可能漏跑：{'、'.join(missing)}"
+        log(summary)
+        add_daily_alert(summary, label=label)
+        bark(f"{title} 定时任务可能漏跑", summary + "\n请检查一键长草的勾选和周计划，必要时手动补跑。",
+             level="active", alert_name=f"expected_tasks_{label}")
+    except Exception as exc:
+        # Optional diagnostics must never interrupt existing failure handling.
+        log(f"{label} 漏跑检查未完成：{type(exc).__name__}")
+        run_diagnostics.record_exception("expected_tasks", exc)
+
+
 def process_log_text(label,path,text,backfill_only=False):
     records=parse_maa_records(text)
     special_hits=find_patterns(text,SPECIAL_NOTICE_PATTERNS)
@@ -1989,7 +2016,9 @@ def process_log_text(label,path,text,backfill_only=False):
             continue
         if chain: update_taskchain_count(label,chain,cb)
         if cb in {"TaskChainCompleted","AllTasksCompleted"}:
-            update_schedule_run_progress(label,event_dt,cb,chain,record.get("payload"))
+            rec = update_schedule_run_progress(label,event_dt,cb,chain,record.get("payload"))
+            if cb == "AllTasksCompleted":
+                check_expected_tasks(label, path, rec, record.get("payload"))
         context=None; d=None
         if cb in {"InternalError","InitFailed","TaskChainError","TaskChainStopped","SubTaskError","SubTaskStopped"}:
             context=_context_for_record(records,i)

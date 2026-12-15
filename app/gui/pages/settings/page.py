@@ -8,6 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
@@ -29,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 import diagnostic_commands
+from expected_tasks import ANY_FIGHT, config_file, read_profiles
 from notification_samples import SAMPLES, SAMPLES_BY_LABEL
 from project_paths import version_path
 from gui.components.toggle_switch import ToggleSwitch
@@ -458,8 +460,90 @@ class SettingsPage(QWidget):
         layout.addStretch(1)
         return page
 
+    def _task_selection(self):
+        selected = {}
+        for (label, profile, key), box in self.task_boxes.items():
+            if box.isChecked():
+                selected.setdefault(label, {}).setdefault(profile, []).append(key)
+        return selected
+
+    def _refresh_tasks(self, *, saved=False):
+        if saved:
+            self._inactive_tasks = {}
+        selected = (self._snapshot.get("expected_tasks") or {}) if saved else self._task_selection()
+        if not self.instance_count.currentIndex() and "MAA2" in selected:
+            self._inactive_tasks = selected["MAA2"]
+        elif self.instance_count.currentIndex() and self._inactive_tasks:
+            selected["MAA2"] = self._inactive_tasks
+            self._inactive_tasks = {}
+        self.task_boxes = {}
+        while self.task_layout.count():
+            self.task_layout.takeAt(0).widget().deleteLater()
+        for label, fields in self.instance_fields.items():
+            if label == "MAA2" and not self.instance_count.currentIndex():
+                continue
+            directory = fields["directory"].text().strip()
+            alias = fields["alias"].text().strip()
+            title = f"{alias}（{label}）" if alias else label
+            same_dir = directory == self._snapshot.get("maa_instance_dirs", {}).get(label)
+            path = config_file(self._snapshot, label) if same_dir else Path(directory) / "config" / "gui.new.json"
+            try:
+                if not directory:
+                    raise ValueError
+                _, profiles = read_profiles(path)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                profiles = {}
+            previous = selected.get(label, {}) if isinstance(selected, dict) else {}
+            if not profiles:
+                self.task_layout.addWidget(QLabel(f"{title} · 未读到任务，请检查 MAA 目录后刷新。"))
+            for profile in dict.fromkeys([*profiles, *previous]):
+                tasks = profiles.get(profile, {})
+                chosen = previous.get(profile, [])
+                group = QWidget()
+                grid = QGridLayout(group)
+                grid.setContentsMargins(0, 4, 0, 4)
+                heading = QLabel(f"{title} · {profile}")
+                heading.setTextFormat(Qt.PlainText)
+                grid.addWidget(heading, 0, 0, 1, 2)
+                for index, key in enumerate(dict.fromkeys([*tasks, *chosen])):
+                    name = key.partition(":")[2]
+                    rows = tasks.get(key, [])
+                    note = ""
+                    if not rows:
+                        note = "（未找到，暂停检查）"
+                    elif key == ANY_FIGHT:
+                        note = "（至少一项）"
+                    elif len(rows) > 1:
+                        note = "（同名任一项）"
+                    elif rows[0].get("UseWeeklySchedule"):
+                        note = "（跟随周计划）"
+                    box = QCheckBox((name + note).replace("&", "&&"))
+                    box.setToolTip(name + note)
+                    box.setMinimumWidth(0)
+                    box.setChecked(key in chosen)
+                    box.toggled.connect(self._mark_dirty)
+                    self.task_boxes[label, profile, key] = box
+                    grid.addWidget(box, 1 + index // 2, index % 2)
+                self.task_layout.addWidget(group)
+
     def _build_monitoring(self) -> QWidget:
         page, layout = self._section("提醒设置")
+        card, body = self._card("定时任务漏跑提醒")
+        toggle = self._add_toggle(body, "定时运行成功后，检查以下任务是否执行", "enable_expected_tasks",
+                                  "只检查勾选项，忽略手动运行。即使在 MAA 中取消勾选，仍会检查。启用 Bark 后可收到手机提醒。")
+        self._inactive_tasks = {}
+        self.task_boxes = {}
+        self.task_panel = QWidget()
+        panel = QVBoxLayout(self.task_panel)
+        panel.setContentsMargins(0, 0, 0, 0)
+        refresh = QPushButton("从 MAA 刷新任务列表")
+        refresh.clicked.connect(lambda: self._refresh_tasks())
+        panel.addWidget(refresh, 0, Qt.AlignLeft)
+        self.task_layout = QVBoxLayout()
+        panel.addLayout(self.task_layout)
+        body.addWidget(self.task_panel)
+        toggle.toggled.connect(self.task_panel.setVisible)
+        layout.addWidget(card)
         memory, memory_layout = self._card("内存不足提醒")
         self._add_toggle(memory_layout, "内存占用过高时提醒我", "enable_memory_alert")
         form = QFormLayout()
@@ -600,6 +684,8 @@ class SettingsPage(QWidget):
             return
         self.section_stack.setCurrentIndex(row)
         self.page_state["section"] = row
+        if row == 1 and self._snapshot:
+            self._refresh_tasks()
 
     def _set_bool(self, key: str, checked: bool) -> None:
         if self._loading:
@@ -615,6 +701,8 @@ class SettingsPage(QWidget):
 
     def _instance_count_changed(self, index: int) -> None:
         self.instance_cards["MAA2"].setVisible(index == 1)
+        if not self._loading and hasattr(self, "task_layout"):
+            self._refresh_tasks()
         if "MAA2 未运行" in self.preview_buttons:
             self.preview_buttons["MAA2 未运行"].setVisible(index == 1)
         if index == 0 and self._selected_preview == "MAA2 未运行":
@@ -667,6 +755,8 @@ class SettingsPage(QWidget):
                 fields["executable"].setText(str(launch_paths.get(label, "")))
             self.mumu_path.setText(str(launch_paths.get("MuMu", "")))
             self._instance_count_changed(self.instance_count.currentIndex())
+            self.task_panel.setVisible(bool(data.get("enable_expected_tasks")))
+            self._refresh_tasks(saved=True)
         finally:
             self._loading = False
         self._dirty = False
@@ -707,6 +797,7 @@ class SettingsPage(QWidget):
         aliases = {label: self.instance_fields[label]["alias"].text().strip() for label in labels}
         if any(not value for value in directories.values()):
             raise ValueError("请填写每个 MAA 所在的文件夹。")
+        data["expected_tasks"] = self._task_selection()
         data["maa_instance_dirs"] = directories
         data["maa_instance_aliases"] = aliases
         previous_dirs = self._snapshot.get("maa_instance_dirs") or {}
@@ -800,6 +891,7 @@ class SettingsPage(QWidget):
         if self._pending_save is not None:
             self._snapshot = self._pending_save
         self._pending_save = None
+        self._inactive_tasks = {}
         self._dirty = False
         self.save_status.setText("已保存。")
         self.config_saved.emit()
@@ -858,7 +950,8 @@ class SettingsPage(QWidget):
                 toggle.set_theme(theme)
 
     def on_activated(self) -> None:
-        pass
+        if self._snapshot and not self._dirty and self.section_stack.currentIndex() == 1:
+            self._refresh_tasks(saved=True)
 
     def close(self) -> bool:
         self.service.wait()
