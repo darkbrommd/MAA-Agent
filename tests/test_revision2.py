@@ -700,6 +700,46 @@ class AgentLogicTests(unittest.TestCase):
             rows,_=schedule_utils.effective_occurrences(base,agent.cfg,datetime(2026,9,20,10,30),datetime(2026,9,20,11,30))
             self.assertTrue(any(r["datetime"]==target for r in rows))
 
+    def test_disabled_timer_reenabled_after_deadline_resumes_tomorrow(self):
+        with isolated_agent({"enable_scheduled_run_check": True}) as base:
+            path = base / "gui.new.json"
+            agent.cfg["maa_gui_config_paths"] = {"MAA1": str(path)}
+            def poll(day, hour, minute, enabled):
+                FrozenDateTime.current = datetime(2026, 9, day, hour, minute)
+                timer = {"Hour": 22, "Minute": 0, "IsEnabled": enabled}
+                path.write_text(json.dumps({"Timers": {"List": [timer]}}), encoding="utf-8")
+                agent.check_scheduled_runs()
+            with patch.object(agent, "datetime", FrozenDateTime), patch.object(
+                agent, "schedule_monitoring_coverage_start", return_value=datetime(2026, 9, 20)
+            ), patch.object(agent, "bark") as send:
+                poll(20, 21, 30, False)
+                poll(20, 22, 43, True)
+                poll(20, 23, 0, True)
+                send.assert_not_called()
+                self.assertEqual(agent.expected_schedule_count_today(), 0)
+                poll(21, 22, 30, True)
+                send.assert_called_once()
+                poll(22, 21, 30, False)
+                poll(22, 21, 55, True)
+                poll(22, 22, 30, True)
+                self.assertEqual(send.call_count, 2)
+
+    def test_mumu_exit_ignores_services_and_rearms_after_recovery(self):
+        names = ["MuMuNxMain.exe", "MuMuNxService.exe", "MuMuVMMHeadless.exe"]
+        with isolated_agent({"mumu_process_names": names}), patch.object(
+            agent, "find_processes"
+        ) as find, patch.object(agent, "bark") as send, patch.object(agent.time, "time") as clock:
+            state = {}
+            for seconds, running, count in [(1, False, 0), (2, True, 0), (3, False, 0),
+                    (182, False, 0), (183, False, 1), (400, False, 1), (401, True, 1),
+                    (402, False, 1), (583, False, 2)]:
+                clock.return_value = 1800000000 + seconds
+                find.return_value = [object()] if running else []
+                agent.check_mumu_exit(state, 3)
+                find.assert_called_with(["MuMuVMMHeadless.exe"])
+                self.assertEqual(send.call_count, count)
+                self.assertEqual(agent.incident_is_open("process|mumu"), not running and seconds in (183, 400, 583))
+
     def test_missed_schedule_after_grace_alerts_when_agent_covered_time(self):
         with isolated_agent({"maa_schedule":{"MAA1":["10:00"]},"enable_scheduled_run_check":True,"scheduled_run_grace_minutes":20}):
             FrozenDateTime.current = datetime(2026, 9, 20, 10, 30)

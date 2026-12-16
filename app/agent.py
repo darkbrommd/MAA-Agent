@@ -895,9 +895,46 @@ def mark_observed_run(label, scheduled_dt, actual_dt=None, chain=None, source="c
 def refresh_schedule_cache():
     try:
         schedule,meta=read_maa_timer_schedule(cfg)
-        SCHEDULE_CACHE_FILE.write_text(json.dumps({"saved_at":now_str(),"schedule":schedule,"meta":meta},ensure_ascii=False,indent=2),encoding="utf-8")
+        now = datetime.now()
+        today = now.strftime("%Y-%m-%d")
+        # Freeze only slots seen disabled before their deadline. Turning off a
+        # timer after a real miss must not retroactively excuse that miss.
+        disabled = disabled_slots(today)
+        for label, info in meta.items():
+            if info.get("source") != "maa_gui":
+                continue
+            slots = set(disabled.get(label, []))
+            for slot in slots | set(info.get("disabled", [])):
+                if slot > now.strftime("%H:%M"):
+                    if slot in info.get("disabled", []):
+                        slots.add(slot)
+                    else:
+                        slots.discard(slot)
+            disabled[label] = sorted(slots)
+        payload = {"saved_at":now_str(), "schedule":schedule, "meta":meta,
+                   "disabled_date":today, "disabled_slots":disabled}
+        tmp = SCHEDULE_CACHE_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(SCHEDULE_CACHE_FILE)
     except Exception as e:
         log(f"Schedule cache refresh failed: {e}")
+
+
+def disabled_slots(date):
+    try:
+        cache = json.loads(SCHEDULE_CACHE_FILE.read_text(encoding="utf-8"))
+        if cache.get("disabled_date") == date:
+            return cache.get("disabled_slots", {})
+    except (OSError, ValueError, AttributeError):
+        pass
+    return {}
+
+
+def monitored_today(rows, now):
+    disabled = disabled_slots(now.strftime("%Y-%m-%d"))
+    return [row for row in rows if row["datetime"] > now
+            or row["datetime"] != row.get("original_datetime", row["datetime"])
+            or row["datetime"].strftime("%H:%M") not in disabled.get(row["label"], [])]
 
 
 def load_schedule_cache():
@@ -1283,6 +1320,28 @@ def _process_missing_elapsed(state,key,missing):
     return 0.0,rec
 
 
+def check_mumu_exit(state, sustain):
+    # The manager and remote services can survive closing the last device.
+    engines = {"mumuvmmheadless.exe", "mumunxdevice.exe", "mumuplayer.exe", "nemuplayer.exe"}
+    names = [name for name in cfg.get("mumu_process_names", []) if name.lower() in engines]
+    if not names:
+        return
+    running = bool(find_processes(names))
+    if running:
+        state["mumu_seen"] = True
+    if not state.get("mumu_seen"):
+        return
+    elapsed, rec = _process_missing_elapsed(state, "mumu", not running)
+    if running:
+        if rec and rec.get("alerted"):
+            resolve_incident(key="process|mumu", resolution="MuMu 已重新运行")
+    elif elapsed >= sustain and not rec.get("alerted"):
+        add_incident("process_missing", "MuMu 模拟器已退出", key="process|mumu")
+        bark("MuMu 模拟器已退出", f"已连续 {elapsed:.1f} 分钟未检测到运行中的模拟器。若还有定时任务，请重新打开模拟器。",
+             level="timeSensitive", alert_name="mumu_process_missing")
+        rec["alerted"] = True
+
+
 def check_processes():
     if not cfg.get("enable_process_alert", True):
         return
@@ -1295,6 +1354,7 @@ def check_processes():
     expected=list((cfg.get("maa_instance_dirs") or {}).keys())
     sustain=float(cfg.get("process_missing_sustain_minutes",3))
     state=load_process_health_state(); alerts=[]
+    check_mumu_exit(state, sustain)
     forced_missing=debug_forced_missing_labels()
 
     # Prefer exact exe-path mapping when it is available. If none of the running
@@ -2197,6 +2257,7 @@ def check_scheduled_runs():
     start=day_start; end=day_start+timedelta(days=1)-timedelta(microseconds=1)
     occurrences,meta=effective_occurrences(BASE_DIR,cfg,start,end)
     with_skipped,_=effective_occurrences(BASE_DIR,cfg,start,end,include_skipped=True)
+    occurrences = monitored_today(occurrences, now_dt)
     skipped=[]
     for row in with_skipped:
         if row.get("skipped"):
@@ -2237,7 +2298,7 @@ def check_scheduled_runs():
         abnormal.append(row)
     expected_rows=[row for row in occurrences if row["datetime"]<=now_dt+timedelta(minutes=1)]
     _record_schedule_metadata(meta,skipped=skipped,unverified=unverified,expected_rows=expected_rows,
-                              valid_rows=with_skipped,now_dt=now_dt)
+                              valid_rows=monitored_today(with_skipped, now_dt),now_dt=now_dt)
     if not abnormal:
         return
     details=[]
@@ -2383,7 +2444,7 @@ def cpu_average(cpu):
 def due_schedule_occurrences_today(now_dt=None):
     now_dt=now_dt or datetime.now(); start=now_dt.replace(hour=0,minute=0,second=0,microsecond=0)
     rows,_=effective_occurrences(BASE_DIR,cfg,start,now_dt)
-    return [x for x in rows if x["datetime"]<=now_dt]
+    return [x for x in monitored_today(rows, now_dt) if x["datetime"]<=now_dt]
 
 
 def expected_schedule_count_today(now_dt=None):

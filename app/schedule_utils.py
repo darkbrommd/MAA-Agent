@@ -51,6 +51,7 @@ def read_maa_timer_schedule(cfg):
     for label in labels:
         path = _configured_gui_path(cfg, label)
         parsed_ok = False
+        disabled = set()
         items = []
         if path:
             parse_error = None
@@ -70,14 +71,15 @@ def read_maa_timer_schedule(cfg):
                             continue
                         enabled = _get_ci(timer, "IsEnabled", "isEnabled", default=False)
                         # MAA's own code skips only explicit false; null means one-time enabled.
-                        if enabled is False:
-                            continue
                         try:
                             hour = int(_get_ci(timer, "Hour", "hour"))
                             minute = int(_get_ci(timer, "Minute", "minute"))
                             if not (0 <= hour <= 23 and 0 <= minute <= 59):
                                 continue
                         except Exception:
+                            continue
+                        if enabled is False:
+                            disabled.add(f"{hour:02d}:{minute:02d}")
                             continue
                         items.append({
                             "time": f"{hour:02d}:{minute:02d}",
@@ -107,6 +109,8 @@ def read_maa_timer_schedule(cfg):
             schedule[label] = dedup
             source_name = dedup[0].get("source", "maa_gui") if dedup else ("maa_gui_bak" if str(path).endswith(".bak") else "maa_gui")
             meta[label] = {"source": source_name, "path": str(path), "count": len(dedup)}
+            if disabled and source_name == "maa_gui":
+                meta[label]["disabled"] = sorted(disabled - seen_times)
         else:
             values = []
             for idx, hhmm in enumerate(fallback.get(label, []) or []):

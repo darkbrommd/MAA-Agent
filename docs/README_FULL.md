@@ -94,9 +94,14 @@ Copy-Item config\config.example.json config\config.json
 | 收不到提醒或日报 | 确认 Bark 已启用且 Key 正确，用「通知测试」验证。收不到日报时，再检查日报开关和时间设置。 |
 | 关闭管理器后 Agent 仍在运行 | 如需停止监控，请在管理器或托盘中选择「停止 Agent」。 |
 
+## 计划与模拟器提醒
+
+- 如果 Agent 在计划时间前看到你取消勾选 MAA 定时器，到点后再勾回去，当天这次不会补报漏跑。提前勾回仍会检查，次日正常监督。请让 Agent 有时间读取设置。
+- 开启进程提醒后，Agent 检测到 MuMu 运行过，随后所有受监测的模拟器设备持续退出（默认 3 分钟），就会提醒一次。手动退出也会提醒，重新运行后再次监测，重复通知遵循现有冷却设置。后台管理器和服务不算运行中的设备。
+
 ## 开发与测试
 
-当前稳定版本为 **v2.2.0**，版本号以 [`metadata/VERSION`](../metadata/VERSION) 为准。
+当前稳定版本为 **v2.2.1**，版本号以 [`metadata/VERSION`](../metadata/VERSION) 为准。
 
 ```powershell
 .\.venv\Scripts\python.exe -m compileall -q .
