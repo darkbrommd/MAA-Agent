@@ -77,7 +77,7 @@ AI 分析默认关闭。要启用它，请在设置中配置 OpenAI Chat Complet
 
 ## 快速开始
 
-[v2.3.0 更新说明](docs/RELEASE_NOTES_v2.3.0.md) · MAA Agent 意外退出或长时间没响应时，也能发出提醒。
+[v2.4.0 更新说明](docs/RELEASE_NOTES_v2.4.0.md) · 可从总览重新启动守护，守护异常退出时后台会提醒你。
 
 先[安装并配置 MAA](https://docs.maa.plus/zh-cn/manual/install.html)，手动跑一次任务确认正常。
 

@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from portable_guard import request_start
 from gui.components.metric_card import MetricCard
 from gui.components.resource_chart import ResourceChart
 from gui.components.toggle_switch import ToggleSwitch
@@ -107,6 +108,7 @@ class _DashboardOverrideWorker(QRunnable):
 
 class DashboardPage(QWidget):
     open_schedule = Signal()
+    open_guard_settings = Signal()
 
     def __init__(self, base_dir: Path, page_state: dict, theme: str = "dark", parent=None):
         super().__init__(parent)
@@ -145,8 +147,16 @@ class DashboardPage(QWidget):
         title.setObjectName("PageTitle")
         title_row.addWidget(title)
         title_row.addStretch(1)
-        self.agent_pill = self._status_pill("Agent · 读取中", "warning", 196)
+        self.agent_pill = self._status_pill("Agent · 读取中", "warning", 150)
         title_row.addWidget(self.agent_pill)
+        self.guard_pill = QPushButton("守护 · 读取中")
+        self.guard_pill.setObjectName("StatusPill")
+        self.guard_pill.setProperty("guard", True)
+        self.guard_pill.setEnabled(False)
+        self.guard_pill.clicked.connect(self._start_guard)
+        self._guard_pending = 0.0
+        self._guard_enabled = True
+        title_row.addWidget(self.guard_pill)
         self.maa_status_host = QWidget()
         self.maa_status_layout = QHBoxLayout(self.maa_status_host)
         self.maa_status_layout.setContentsMargins(0, 0, 0, 0)
@@ -269,8 +279,7 @@ class DashboardPage(QWidget):
             f"Agent · {'运行中' if snapshot.agent_running else '已停止'}",
             "running" if snapshot.agent_running else "stopped",
         )
-        self.agent_pill.setText(self.agent_pill.text() + (" · 守护中" if snapshot.guard_running else " · 未守护"))
-        self.agent_pill.setToolTip("退出提醒正在运行" if snapshot.guard_running else "退出提醒未运行")
+        self._update_guard(snapshot)
         self._sync_maa_pills(snapshot)
         self._set_status_pill(
             self.mumu_pill,
@@ -280,6 +289,37 @@ class DashboardPage(QWidget):
         self.memory_card.set_metric(snapshot.memory_percent, f"{snapshot.memory_percent:.0f}%", f"已用 {snapshot.memory_used_gb:.1f} GB")
         for index, card in enumerate(self.process_cards):
             card.set_process(snapshot.top_processes[index] if index < len(snapshot.top_processes) else None)
+
+    def _update_guard(self, snapshot):
+        self._guard_enabled = snapshot.guard_enabled
+        if snapshot.guard_running or not self._guard_enabled:
+            self._guard_pending = 0
+        elif self._guard_pending and time.monotonic() >= self._guard_pending:
+            self._guard_pending = 0
+            self._show_status("尚未检测到守护，请稍后重试。")
+        active = snapshot.guard_running
+        status = "running" if active else "warning" if snapshot.agent_running else "stopped"
+        text = ("守护中" if active else "启动中…" if self._guard_pending else
+                "启动守护" if self._guard_enabled else "守护已关闭")
+        hint = "管理器或后台意外退出时，守护会通过 Bark 提醒你。"
+        if not active and not self._guard_pending:
+            hint += "点击启动。" if self._guard_enabled else "点击前往设置开启。"
+        self._set_status_pill(self.guard_pill, text, status)
+        self.guard_pill.setToolTip(hint)
+        self.guard_pill.setCursor(Qt.PointingHandCursor if not active and not self._guard_pending else Qt.ArrowCursor)
+        self.guard_pill.setEnabled(not active and not self._guard_pending)
+
+    def _start_guard(self):
+        if not self._guard_enabled:
+            self.open_guard_settings.emit()
+            return
+        error = request_start(self.base_dir)
+        if error:
+            self._show_status(error)
+            return
+        self._guard_pending = time.monotonic() + 15
+        self.guard_pill.setEnabled(False)
+        self._set_status_pill(self.guard_pill, "启动中…", "warning")
 
     def _apply_dashboard(self, snapshot: DashboardSnapshot) -> None:
         self._schedule_rows = tuple(dict(row) for row in snapshot.schedule_rows)
@@ -546,6 +586,8 @@ class DashboardPage(QWidget):
 
     def show_process_failure(self, _message: str) -> None:
         self._set_status_pill(self.agent_pill, "Agent · 状态读取失败", "error")
+        self.guard_pill.setEnabled(False)
+        self._set_status_pill(self.guard_pill, "守护 · 未知", "stopped")
 
     def _show_status(self, message: str) -> None:
         self.status_label.setText(message)

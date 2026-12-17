@@ -61,6 +61,26 @@ class ProtocolTests(unittest.TestCase):
             gui.close(True)
 
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows IPC")
+    def test_crash_notifies_once_without_restart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "MAA-Watchdog.exe").touch()
+            failures = []
+            g = pg.Guard(folder, on_failure=failures.append)
+            g._start = lambda cfg: None
+            g.tick({}, self.fail)
+            g.child = subprocess.CompletedProcess([], 0xc0000005)
+            g.child.poll = lambda: g.child.returncode
+            logs = []
+            g.tick({}, logs.append)
+            g.tick({}, logs.append)
+            self.assertEqual(len(failures), 1)
+            self.assertEqual(logs, ["Guard: " + failures[0]])
+            self.assertIsNone(g.child)
+            self.assertEqual(g.pause[0], 1)
+            g.close(True)
+
+
 class Receiver(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -145,6 +165,28 @@ class NativeTests(unittest.TestCase):
         guard, child = self.launch()
         guard.close(True)
         self.assertEqual(child.wait(6), 0)
+
+    def test_explicit_start_after_user_exit(self):
+        g, child = self.launch()
+        failures = []
+        g.on_failure = failures.append
+        child.terminate()
+        child.wait(6)
+        self.assertTrue(g.needs_attention())
+        g.tick(self.cfg, self.fail)
+        self.assertEqual(failures, [])
+        self.assertIsNone(g.child)
+        self.assertEqual(pg.request_start(self.base), "")
+        self.assertTrue(g.needs_attention())
+        g.tick(self.cfg, self.fail)
+        restarted = g.child
+        wait_until(lambda: pg.present(self.base, "ready"))
+        self.assertEqual(pg.request_start(self.base), "")
+        g.tick(self.cfg, self.fail)
+        self.assertIs(g.child, restarted)
+        g.tick(dict(self.cfg, enable_watchdog=False), self.fail)
+        restarted.wait(6)
+        self.assertIn("设置", pg.request_start(self.base))
 
     def test_user_ends_disposable_guard(self):
         import psutil

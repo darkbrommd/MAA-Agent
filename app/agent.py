@@ -1163,11 +1163,21 @@ def stop_requested():
     return STOP_FILE.exists()
 
 
-def sleep_with_stop(seconds):
+def notify_guard_failure(reason):
+    bark("MAA Agent 守护未运行", reason + "可在总览点击「启动守护」。",
+         level="timeSensitive", alert_name="watchdog_failure")
+
+
+def sleep_with_stop(seconds, guard=None):
+    next_guard_check = 0.0
     end = time.time() + seconds
     while time.time() < end:
         if stop_requested():
             return
+        if guard is not None and time.monotonic() >= next_guard_check:
+            next_guard_check = time.monotonic() + 2
+            if guard.needs_attention():
+                guard.refresh(log)
         # Alarm-drill commands are interactive. Poll their tiny file-backed
         # queue during the normal sleep so a 60-second monitor interval never
         # turns a button click into a delayed notification.
@@ -2873,7 +2883,7 @@ def main():
         singleton.release()
         return
 
-    guard = Guard(BASE_DIR)
+    guard = Guard(BASE_DIR, on_failure=notify_guard_failure)
     stopped_by_request = False
     initialized = False
 
@@ -2946,7 +2956,7 @@ def main():
                 )
 
             guard.tick(cfg, log)
-            sleep_with_stop(int(cfg.get("check_interval_seconds", 60)))
+            sleep_with_stop(int(cfg.get("check_interval_seconds", 60)), guard)
 
     finally:
         guard.close(stopped_by_request or stop_requested())

@@ -724,6 +724,13 @@ class AgentLogicTests(unittest.TestCase):
                 poll(22, 22, 30, True)
                 self.assertEqual(send.call_count, 2)
 
+    def test_guard_failure_uses_existing_bark_cooldown(self):
+        with isolated_agent(), patch.object(agent, "bark") as send:
+            agent.notify_guard_failure("守护程序异常退出")
+            send.assert_called_once()
+            self.assertEqual(send.call_args.kwargs["alert_name"], "watchdog_failure")
+            self.assertIn("启动守护", send.call_args.args[1])
+
     def test_mumu_exit_ignores_services_and_rearms_after_recovery(self):
         names = ["MuMuNxMain.exe", "MuMuNxService.exe", "MuMuVMMHeadless.exe"]
         with isolated_agent({"mumu_process_names": names}), patch.object(

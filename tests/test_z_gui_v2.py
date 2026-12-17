@@ -1003,9 +1003,26 @@ class GuiV2Tests(unittest.TestCase):
             stopped = _build_snapshot(cfg, [])
             with patch("gui.services.process_service.present", return_value=True):
                 page.update_process_snapshot(_build_snapshot(cfg, [], base))
-                self.assertIn("守护中", page.agent_pill.text())
+                self.assertEqual(page.guard_pill.text(), "守护中")
+                self.assertIn("意外退出", page.guard_pill.toolTip())
+                self.assertFalse(page.guard_pill.isEnabled())
+                self.assertEqual(page.guard_pill.property("status"), "running")
             page.update_process_snapshot(stopped)
-            self.assertIn("未守护", page.agent_pill.text())
+            self.assertEqual(page.guard_pill.property("status"), "stopped")
+            self.assertEqual(page.agent_pill.property("status"), "stopped")
+            rows = [dict(name="MAA-Agent.exe", pid=123, memory=0, exe="MAA-Agent.exe",
+                         cmdline=("--maa-agent-background",))]
+            page.update_process_snapshot(_build_snapshot(cfg, rows))
+            self.assertEqual(page.guard_pill.property("status"), "warning")
+            self.assertEqual(page.agent_pill.property("status"), "running")
+            with patch("gui.pages.dashboard.request_start", return_value="") as start_guard:
+                page.guard_pill.click()
+                page.guard_pill.click()
+                start_guard.assert_called_once_with(base)
+            page.update_process_snapshot(_build_snapshot(dict(cfg, enable_watchdog=False), rows))
+            with patch("gui.pages.dashboard.request_start") as start_guard:
+                page.guard_pill.click()
+                start_guard.assert_not_called()
             button = page._maa_pills["MAA1"]
             self.assertIn("主号（MAA1） · 未运行（点击打开）", button.text())
             with patch("gui.services.process_service.psutil.process_iter", return_value=[]), \

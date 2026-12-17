@@ -120,6 +120,7 @@ class MainWindow(QMainWindow):
         if key == "dashboard":
             page = DashboardPage(self.base_dir, self.app_state.page_state(key), self._theme)
             page.open_schedule.connect(lambda: self.show_page("schedule"))
+            page.open_guard_settings.connect(self._show_guard_settings)
             self.refresh_manager.register("dashboard", 2000, page.refresh_tick)
             if self._latest_process_snapshot is not None:
                 page.update_process_snapshot(self._latest_process_snapshot)
@@ -144,6 +145,10 @@ class MainWindow(QMainWindow):
             return page
         title = next((item.label for item in ITEMS if item.key == key), key)
         return _PlaceholderPage(title)
+
+    def _show_guard_settings(self):
+        self.show_page("settings")
+        self._pages["settings"].section_list.setCurrentRow(0)
 
     def show_page(self, key: str) -> None:
         if key not in {item.key for item in ITEMS}:

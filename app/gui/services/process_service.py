@@ -43,6 +43,7 @@ class ProcessSnapshot:
     mumu_count: int
     mumu_memory_mb: float
     guard_running: bool = False
+    guard_enabled: bool = True
 
 
 class _WorkerSignals(QObject):
@@ -242,6 +243,7 @@ def _build_snapshot(cfg: dict, rows: list[dict], disk_path: Path | None = None) 
         agent_running=agent_pid is not None,
         agent_pid=agent_pid,
         guard_running=present(disk_path, "ready"),
+        guard_enabled=cfg.get("enable_watchdog", True),
         maa_instances=tuple(
             InstanceProcessState(
                 label,

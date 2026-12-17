@@ -42,6 +42,8 @@ QLabel#StatusPill[status="running"], QPushButton#StatusPill[status="running"] {{
 QLabel#StatusPill[status="warning"], QPushButton#StatusPill[status="warning"] {{ background: {running_card}; color: {warning}; border-color: {warning}; }}
 QLabel#StatusPill[status="stopped"], QPushButton#StatusPill[status="stopped"] {{ background: {ended_card}; color: {ended}; border-color: {border}; }}
 QPushButton#StatusPill:enabled {{ color: {accent}; }}
+QPushButton#StatusPill[guard="true"][status="warning"] {{ color: {warning}; }}
+QPushButton#StatusPill[guard="true"][status="stopped"] {{ color: {ended}; }}
 QPushButton#StatusPill:hover:enabled {{ border-color: {accent}; }}
 QLabel#StatusPill[status="error"], QPushButton#StatusPill[status="error"] {{ background: {failure_card}; color: {danger}; border-color: {danger}; }}
 QLabel#UptimePill {{ background: {card}; color: {muted}; border: 1px solid {border}; border-radius: 10px; padding: 6px 10px; font-family: "Segoe UI", "Microsoft YaHei UI"; }}

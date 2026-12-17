@@ -67,8 +67,30 @@ def present(base, suffix):
     return False
 
 
+# Shared byte: 0 enabled, 1 stopped this session, 2 disabled in settings,
+# 3 explicit request. Only the current owner consumes a request.
+START_REQUEST = 3
+
+
+def request_start(base):
+    if not (Path(base) / "MAA-Watchdog.exe").is_file():
+        return "缺少 MAA-Watchdog.exe，请从发布包中解压到主程序旁。"
+    try:
+        if present(base, "ready"):
+            return ""
+        with mmap.mmap(-1, 1, tagname="Local\\" + scope(base) + "_pause") as state:
+            if state[0] == 2:
+                return "请先在设置的「常规与程序」中开启「程序意外退出时提醒我」。"
+            state[0] = START_REQUEST
+        return ""
+    except OSError:
+        return "暂时无法启动守护，请稍后重试。"
+
+
 class Guard:
-    def __init__(self, base, manager=False):
+    def __init__(self, base, manager=False, on_failure=None):
+        self.on_failure = on_failure
+        self.missing_reported = False
         self.base = Path(base)
         self.child = None
         self.view = None
@@ -130,12 +152,27 @@ class Guard:
             self.last_data = data
         words[1] = self.pulse
 
+    def _failure(self, reason, log):
+        log("Guard: " + reason)
+        if self.on_failure:
+            self.on_failure(reason)
+
+    def needs_attention(self):
+        return self.pause is not None and (
+            self.pause[0] == START_REQUEST or
+            (self.child is not None and self.child.poll() is not None)
+        )
+
     def tick(self, cfg, log):
         if sys.platform != "win32":
             return
         try:
             if self.pause is None:
                 if not (self.base / "MAA-Watchdog.exe").is_file():
+                    if (getattr(sys, "frozen", False) and cfg.get("enable_watchdog", True)
+                            and not self.missing_reported):
+                        self.missing_reported = True
+                        self._failure("找不到 MAA-Watchdog.exe，请重新解压完整发布包。", log)
                     return
                 self.pause = mmap.mmap(-1, 1, tagname="Local\\" + scope(self.base) + "_pause")
                 if self.manager:
@@ -156,22 +193,37 @@ class Guard:
                 self._disarm(True)
                 self.attempted = False
                 return
-            # A Task Manager exit is an opt-out until a new session or an explicit toggle.
+            requested = self.pause[0] == START_REQUEST
+            # Exit code alone cannot identify the caller. Do not relaunch or
+            # push for ambiguous exits (including Task Manager's 0/1).
+            failure = None
             if self.child is not None and self.child.poll() is not None:
                 if self.child.returncode in (5, 6):
                     self.attempted = False
-                elif self.pause[0] != 2:
+                elif self.pause[0] != 2 and not requested:
                     self.pause[0] = 1
+                    code = self.child.returncode & 0xffffffff
+                    if code in (2, 3, 4) or code >= 0xc0000000:
+                        failure = "守护程序异常退出，后台仍在运行。"
                 self._disarm(False)
+            if failure:
+                self._failure(failure, log)
             if self.manager and present(self.base, "agent"):
                 self._disarm(True)
                 self.attempted = False
                 return
+            if requested:
+                self.pause[0] = 0
+                self.attempted = False
             if self.child is not None:
                 self._publish(cfg)
             elif not self.attempted and not self.pause[0]:
                 self.attempted = True
-                self._start(cfg)
+                try:
+                    self._start(cfg)
+                except Exception:
+                    self._disarm(False)
+                    self._failure("守护程序启动失败，请检查程序文件是否完整。", log)
         except Exception as exc:
             log(f"Guard unavailable: {type(exc).__name__}")
 
