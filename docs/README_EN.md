@@ -77,7 +77,7 @@ AI analysis is off by default. To enable it, configure an OpenAI-compatible Chat
 
 ## Quick start
 
-[What’s new in v2.2.1](RELEASE_NOTES_v2.2.1.md) · Skip retroactive alerts for disabled timers and notify when MuMu stays closed.
+[What’s new in v2.3.0](RELEASE_NOTES_v2.3.0.md) · Get notified when monitoring stops unexpectedly or becomes unresponsive.
 
 First, [install and configure MAA](https://docs.maa.plus/en-us/manual/install.html). Run a task manually to make sure it works.
 

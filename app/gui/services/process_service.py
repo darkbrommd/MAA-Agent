@@ -9,6 +9,7 @@ import psutil
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 
 from project_paths import config_path
+from portable_guard import present
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,7 @@ class ProcessSnapshot:
     maa_instances: tuple[InstanceProcessState, ...]
     mumu_count: int
     mumu_memory_mb: float
+    guard_running: bool = False
 
 
 class _WorkerSignals(QObject):
@@ -239,6 +241,7 @@ def _build_snapshot(cfg: dict, rows: list[dict], disk_path: Path | None = None) 
         top_processes=top_processes,
         agent_running=agent_pid is not None,
         agent_pid=agent_pid,
+        guard_running=present(disk_path, "ready"),
         maa_instances=tuple(
             InstanceProcessState(
                 label,

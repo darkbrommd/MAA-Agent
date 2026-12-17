@@ -145,7 +145,7 @@ class DashboardPage(QWidget):
         title.setObjectName("PageTitle")
         title_row.addWidget(title)
         title_row.addStretch(1)
-        self.agent_pill = self._status_pill("Agent · 读取中", "warning", 150)
+        self.agent_pill = self._status_pill("Agent · 读取中", "warning", 196)
         title_row.addWidget(self.agent_pill)
         self.maa_status_host = QWidget()
         self.maa_status_layout = QHBoxLayout(self.maa_status_host)
@@ -269,6 +269,8 @@ class DashboardPage(QWidget):
             f"Agent · {'运行中' if snapshot.agent_running else '已停止'}",
             "running" if snapshot.agent_running else "stopped",
         )
+        self.agent_pill.setText(self.agent_pill.text() + (" · 守护中" if snapshot.guard_running else " · 未守护"))
+        self.agent_pill.setToolTip("退出提醒正在运行" if snapshot.guard_running else "退出提醒未运行")
         self._sync_maa_pills(snapshot)
         self._set_status_pill(
             self.mumu_pill,

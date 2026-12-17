@@ -92,6 +92,7 @@ FIELD_DEFAULTS = {
 }
 BOOLEAN_DEFAULTS = {
     "gui_start_agent_on_launch": True,
+    "enable_watchdog": True,
     "gui_start_minimized": True,
     "enable_memory_alert": True,
     "enable_proxy_healthcheck": True,
@@ -422,6 +423,8 @@ class SettingsPage(QWidget):
         behavior, behavior_layout = self._card("启动方式")
         self._add_toggle(behavior_layout, "打开管理器时自动启动 Agent", "gui_start_agent_on_launch")
         self._add_toggle(behavior_layout, "开机启动时不弹出窗口", "gui_start_minimized", "需要时可从任务栏右下角打开。")
+        self._add_toggle(behavior_layout, "程序意外退出时提醒我", "enable_watchdog",
+                         "关闭后停止守护进程。手机提醒需要开启 Bark。")
         layout.addWidget(behavior)
 
         instances, instances_layout = self._card("要管理的 MAA")

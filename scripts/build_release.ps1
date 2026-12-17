@@ -58,6 +58,7 @@ foreach ($relativePath in $releaseFiles) {
     New-Item -ItemType Directory -Path (Split-Path -Parent $targetPath) -Force | Out-Null
     Copy-Item -LiteralPath $sourcePath -Destination $targetPath
 }
+Copy-Item -LiteralPath (Join-Path (Split-Path $exePath) "MAA-Watchdog.exe") -Destination $stageRoot
 Copy-Item -LiteralPath $exePath -Destination (Join-Path $stageRoot "MAA-Agent.exe")
 
 $forbiddenNames = @("config.json", "config.json.bak", "agent.log", "decision.log")

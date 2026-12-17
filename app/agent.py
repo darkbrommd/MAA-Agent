@@ -28,6 +28,7 @@ from project_paths import config_path, current_entry_path, installation_root
 
 import expected_tasks
 import run_diagnostics
+from portable_guard import Guard
 import psutil
 import requests
 
@@ -2872,6 +2873,7 @@ def main():
         singleton.release()
         return
 
+    guard = Guard(BASE_DIR)
     stopped_by_request = False
     initialized = False
 
@@ -2879,6 +2881,7 @@ def main():
         clear_stop_request()
         write_pid()
         initialized = True
+        guard.tick(cfg, log)
         reset_agent_start_time()
         archive_own_logs_if_needed()
         log("MAA Agent started.")
@@ -2942,9 +2945,11 @@ def main():
                     alert_name="agent_error",
                 )
 
+            guard.tick(cfg, log)
             sleep_with_stop(int(cfg.get("check_interval_seconds", 60)))
 
     finally:
+        guard.close(stopped_by_request or stop_requested())
         if initialized:
             remove_pid()
             clear_stop_request()

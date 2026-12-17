@@ -19,6 +19,7 @@ from gui.main_window import MainWindow
 from gui.resource_paths import resource_path
 from gui.services.config_service import load_config_file
 from run_diagnostics import heartbeat
+from portable_guard import Guard
 from gui.themes.tokens import load_stylesheet
 from gui.tray import TrayController
 
@@ -77,11 +78,18 @@ def main() -> int:
         window.show()
     if config is not None and config.get("gui_start_agent_on_launch", True):
         window.agent_control.run("start_if_needed")
+    guard = Guard(base_dir, manager=True)
+    guard_timer = QTimer()
+    guard_timer.timeout.connect(lambda: guard.refresh(print))
+    guard_timer.start(3000)
+    guard.refresh(print)
     pulse = QTimer()
     pulse.timeout.connect(heartbeat)
     pulse.start(60_000)
     heartbeat()
     result = application.exec()
+    guard_timer.stop()
+    guard.close(True)
     pulse.stop()
     tray.shutdown()
     return result

@@ -65,6 +65,7 @@
   "news_keywords": ["闪断更新", "停机维护"],
   "news_maintenance_action": "supervision_only",
   "gui_start_agent_on_launch": true,
+  "enable_watchdog": true,
   "gui_start_minimized": true,
   "gui_dark_mode": true,
   "launch_paths": {"MAA1": "", "MuMu": ""},

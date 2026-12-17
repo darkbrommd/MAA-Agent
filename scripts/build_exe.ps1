@@ -73,4 +73,7 @@ foreach ($requiredTheme in ("dark.qss", "light.qss")) {
         throw "Packaged GUI theme is missing: $requiredTheme"
     }
 }
+& (Join-Path $PSScriptRoot "build_watchdog.ps1") -OutputDirectory $outputRoot | Out-Host
+& $Python (Join-Path $projectRoot "tests/test_native_guard.py") $outputRoot | Out-Host
+if ($LASTEXITCODE -ne 0) { throw "Native watchdog tests failed" }
 Write-Output $exePath
