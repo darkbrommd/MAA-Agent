@@ -1001,7 +1001,11 @@ class GuiV2Tests(unittest.TestCase):
             target.touch()
             page = DashboardPage(base, {})
             stopped = _build_snapshot(cfg, [])
-            page._sync_maa_pills(stopped)
+            with patch("gui.services.process_service.present", return_value=True):
+                page.update_process_snapshot(_build_snapshot(cfg, [], base))
+                self.assertIn("守护中", page.agent_pill.text())
+            page.update_process_snapshot(stopped)
+            self.assertIn("未守护", page.agent_pill.text())
             button = page._maa_pills["MAA1"]
             self.assertIn("主号（MAA1） · 未运行（点击打开）", button.text())
             with patch("gui.services.process_service.psutil.process_iter", return_value=[]), \

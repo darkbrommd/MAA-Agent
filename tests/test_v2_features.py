@@ -296,7 +296,7 @@ class PersistentDetectorTests(unittest.TestCase):
                 agent.NETWORK_HEALTH_FILE = state / "network.json"
                 agent.GENERIC_ISSUE_DIR = state / "issues"; agent.GENERIC_ISSUE_DIR.mkdir()
                 agent.save_process_health_state({"windows_boot_time": 1000, "missing": {"instance:MAA1": {"since": 123}}})
-                with patch.object(agent.psutil, "boot_time", return_value=1000):
+                with patch.object(agent.psutil, "boot_time", return_value=1000), patch.object(agent, "LOG_DIR", state):
                     agent.reset_transient_session_state()
                 saved = json.loads(agent.PROCESS_HEALTH_FILE.read_text(encoding="utf-8"))
                 self.assertEqual(saved["missing"]["instance:MAA1"]["since"], 123)
@@ -316,7 +316,7 @@ class PersistentDetectorTests(unittest.TestCase):
                 agent.NETWORK_HEALTH_FILE = state / "network.json"
                 agent.GENERIC_ISSUE_DIR = state / "issues"; agent.GENERIC_ISSUE_DIR.mkdir()
                 agent.save_process_health_state({"windows_boot_time": 900, "missing": {"instance:MAA1": {"since": 123}}})
-                with patch.object(agent.psutil, "boot_time", return_value=1000):
+                with patch.object(agent.psutil, "boot_time", return_value=1000), patch.object(agent, "LOG_DIR", state):
                     agent.reset_transient_session_state()
                 saved = json.loads(agent.PROCESS_HEALTH_FILE.read_text(encoding="utf-8"))
                 self.assertEqual(saved["missing"], {})
