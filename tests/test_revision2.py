@@ -615,7 +615,82 @@ class AgentLogicTests(unittest.TestCase):
             agent.initialize_log_offsets_on_start()
             source.write_text("old line\nnew while agent stopped\n",encoding="utf-8")
             agent.initialize_log_offsets_on_start()
-            self.assertEqual(agent.read_new_log_text(source),"new while agent stopped\n")
+            chunks = []
+            agent.consume_new_log(source, "MAA1", lambda label, path, text, **kw: chunks.append(text))
+            self.assertEqual(chunks, ["new while agent stopped\n"])
+
+    def test_log_batches_preserve_utf8_and_wait_for_newline(self):
+        with isolated_agent({"log_increment_max_bytes": 4}) as base:
+            path = base / "asst.log"
+            path.write_bytes("第一行\r\n第二行\n半".encode() + "行".encode()[:1])
+            chunks = []
+            def collect(label, source, text, **kw):
+                chunks.append(text)
+            agent.consume_new_log(path, "MAA2", collect)
+            agent.consume_new_log(path, "MAA2", collect)
+            self.assertEqual(chunks, ["第一行\n", "第二行\n"])
+            with path.open("ab") as stream:
+                stream.write("行".encode()[1:] + b"\n")
+            agent.consume_new_log(path, "MAA2", collect)
+            self.assertEqual(chunks[-1], "半行\n")
+
+    def test_log_batch_failure_resumes_at_unprocessed_line(self):
+        with isolated_agent({"log_increment_max_bytes": 2}) as base:
+            path = base / "asst.log"
+            path.write_bytes(b"a\nb\nc\n")
+            chunks = []
+            def collect(label, source, text, **kw):
+                if text == "b\n" and len(chunks) == 1:
+                    chunks.append("retry")
+                    raise RuntimeError
+                chunks.append(text)
+            with self.assertRaises(RuntimeError):
+                agent.consume_new_log(path, "MAA2", collect)
+            agent.consume_new_log(path, "MAA2", collect)
+            self.assertEqual(chunks, ["a\n", "retry", "b\n", "c\n"])
+
+    def test_rotation_reads_matching_backup_before_larger_new_file(self):
+        with isolated_agent({"log_increment_max_bytes": 2}) as base:
+            path = base / "asst.log"
+            path.write_bytes(b"a\n")
+            chunks = []
+            def collect(label, source, text, **kw):
+                chunks.append(text)
+            agent.consume_new_log(path, "MAA2", collect)
+            path.with_suffix(".bak.log").write_bytes(b"a\nb\n")
+            path.write_bytes(b"c\nd\n")
+            agent.consume_new_log(path, "MAA2", collect)
+            self.assertEqual(chunks, ["a\n", "b\n", "c\n", "d\n"])
+
+    def test_large_burst_retains_completion_and_omission_alert(self):
+        with isolated_agent({"enable_expected_tasks": True, "enable_log_alert": True}) as base:
+            path = base / "MAA2" / "debug" / "asst.log"
+            path.parent.mkdir(parents=True)
+            agent.cfg.update(maa_log_paths=[str(path)], log_increment_max_bytes=1024*1024)
+            now = datetime.now().replace(microsecond=0)
+            def event(cb, task):
+                payload = {"taskchain":"Award" if task == 1 else "OperBox", "taskid":task,
+                           "finished_tasks":[1,2]}
+                return f"[{now}.000][INF] Assistant::append_callback | {cb} {json.dumps(payload)}\n"
+            path.write_bytes((event("TaskChainStart",1) + event("TaskChainCompleted",1)
+                + event("TaskChainStart",2) + ("x"*300 + "\n")*17000
+                + event("TaskChainCompleted",2) + event("AllTasksCompleted",2)).encode())
+            with patch.object(agent,"match_schedule_start",return_value={"datetime":now}), \
+                 patch.object(agent.expected_tasks,"missing_tasks",return_value=["日常（未勾选）"]) as check, \
+                 patch.object(agent,"bark") as bark:
+                agent.check_logs()
+                agent.check_logs()
+                self.assertEqual(check.call_args.args[3]["completed_ids"], [1,2])
+                bark.assert_called_once()
+                self.assertIn("日常（未勾选）", bark.call_args.args[1])
+
+    def test_incomplete_evidence_diagnosed_without_alert(self):
+        with isolated_agent({"enable_expected_tasks":True}) as base, patch.object(agent,"bark") as send:
+            agent.check_expected_tasks("MAA2",base/"asst.log",{"status":"completed","completed_ids":[1]},
+                                       {"finished_tasks":[1,2]})
+            send.assert_not_called()
+            info=json.loads((agent.LOG_DIR/"decision.log").read_text(encoding="utf8"))
+            self.assertEqual(info["missing_ids"],[2])
 
     def test_ai_only_when_useful(self):
         with isolated_agent({"ai_resource_pressure_minutes":30}):

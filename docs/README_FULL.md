@@ -99,6 +99,12 @@ Copy-Item config\config.example.json config\config.json
 - 如果 Agent 在计划时间前看到你取消勾选 MAA 定时器，到点后再勾回去，当天这次不会补报漏跑。提前勾回仍会检查，次日正常监督。请让 Agent 有时间读取设置。
 - 开启进程提醒后，Agent 检测到 MuMu 运行过，随后所有受监测的模拟器设备持续退出（默认 3 分钟），就会提醒一次。手动退出也会提醒，重新运行后再次监测，重复通知遵循现有冷却设置。后台管理器和服务不算运行中的设备。
 
+## 定时任务漏跑提醒
+
+如果你在 Agent 里勾选了「理智作战日常」，却忘了在 MAA 里勾选，定时任务正常结束后，Agent 会按当天的周计划检查并提醒你。手动补跑和已跳过监督的计划不参与这项检查。
+
+MAA 短时间写入大量日志时，Agent 会按顺序分批读取。若任务完成记录仍对不上，Agent 会在 `logs/decision.log` 里记录缺少或多出的任务编号，方便排查。
+
 ## 程序意外退出提醒
 
 请把 `MAA-Watchdog.exe` 与 `MAA-Agent.exe` 放在同一文件夹。正常打开管理器即可，总览中，Agent 右边的「守护中」表示保护正常。守护停止时，点击「启动守护」即可恢复，无需重启 Agent。若显示「守护已关闭」，点击可前往设置。开启 Bark 后，管理器或后台意外退出、后台连续多轮没有响应（默认约 5 分钟）时可收到提醒。守护不会重启程序。电脑断电、网络中断或所有进程同时被结束时，提醒可能无法送达。
@@ -109,7 +115,7 @@ Copy-Item config\config.example.json config\config.json
 
 打包需要 Visual Studio x64 C++ 工具和 Windows SDK。构建脚本会编译守护程序，并用临时目录和本地 HTTP 接口测试。运行发布包无需安装开发工具。
 
-当前稳定版本为 **v2.4.0**，版本号以 [`metadata/VERSION`](../metadata/VERSION) 为准。
+当前稳定版本为 **v2.4.1**，版本号以 [`metadata/VERSION`](../metadata/VERSION) 为准。
 
 ```powershell
 .\.venv\Scripts\python.exe -m compileall -q .

@@ -77,7 +77,7 @@ AI analysis is off by default. To enable it, configure an OpenAI-compatible Chat
 
 ## Quick start
 
-[What’s new in v2.4.0](RELEASE_NOTES_v2.4.0.md) · Restart protection from the dashboard and get alerts when the watchdog crashes.
+[What’s new in v2.4.1](RELEASE_NOTES_v2.4.1.md) · Fixed missing task alerts when MAA writes a large burst of logs.
 
 First, [install and configure MAA](https://docs.maa.plus/en-us/manual/install.html). Run a task manually to make sure it works.
 

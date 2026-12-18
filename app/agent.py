@@ -1676,13 +1676,9 @@ def initialize_log_offsets_on_start():
             if state_path.exists():
                 preserved += 1
                 continue
-            state = {
-                "path": str(path),
-                "offset": path.stat().st_size,
-                "size": path.stat().st_size,
-                "updated_at": now_str()
-            }
-            state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+            with path.open("rb") as stream:
+                size = stream.seek(0, os.SEEK_END)
+                save_log_offset(path, stream, size, size)
             count += 1
         except Exception as e:
             log(f"Failed to prime offset for {path}: {e}")
@@ -1690,41 +1686,81 @@ def initialize_log_offsets_on_start():
     log(f"Log offsets ready: primed {count}, preserved {preserved}.")
 
 
-def read_new_log_text(path):
+def log_anchor(stream, offset):
+    # MAA may truncate and reuse the same file when rotating asst.log.
+    stream.seek(max(0, offset - 128))
+    return hashlib.sha256(stream.read(min(offset, 128))).hexdigest()
+
+
+def save_log_offset(path, stream, offset, size):
+    state = {"path": str(path), "offset": offset, "size": size,
+             "anchor": log_anchor(stream, offset), "updated_at": now_str()}
+    target = log_offset_state_path(path)
+    tmp = target.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(target)
+
+
+def consume_log_snapshot(path, stream, offset, size, label, consume):
+    # A snapshot has a fixed upper bound, even while MAA keeps appending.
+    limit = max(1, int(cfg.get("log_increment_max_bytes", 1024 * 1024)))
+    previous = []
+    while offset < size:
+        stream.seek(offset)
+        data = stream.read(min(limit, size - offset))
+        if not data:
+            raise OSError("log truncated during read")
+        if not data.endswith(b"\n"):
+            # Never split a UTF-8 character or a callback. A single very long
+            # record may exceed the target; a partial last line stays unread.
+            data += stream.readline(size - offset - len(data))
+            data = data[:data.rfind(b"\n") + 1]
+        if not data:
+            break
+        end = offset + len(data)
+        text = data.decode("utf-8", errors="replace").replace("\r\n", "\n")
+        stream.seek(end)
+        following = []
+        for _ in range(5):
+            line = stream.readline(size - stream.tell())
+            if not line.endswith(b"\n"):
+                break
+            following.append(line.decode("utf-8", errors="replace").rstrip("\r\n"))
+        if text.strip():
+            consume(label, path, text, previous=previous, following=following, defer_pending=True)
+        previous = (previous + text.splitlines()[-5:])[-5:]
+        # Commit only after processing; exceptions leave this batch retryable.
+        save_log_offset(path, stream, end, size)
+        offset = end
+        if not following or stop_requested():
+            break
+
+
+def consume_new_log(path, label, consume):
     state_path = log_offset_state_path(path)
-    size = path.stat().st_size
-
-    old_offset = 0
-    if state_path.exists():
-        try:
-            state = json.loads(state_path.read_text(encoding="utf-8"))
-            old_offset = int(state.get("offset", 0))
-        except Exception:
-            old_offset = 0
-
-    if old_offset > size:
-        old_offset = 0
-
-    if old_offset == size:
-        return ""
-
-    max_read = int(cfg.get("log_increment_max_bytes", 1024 * 1024))
-    if size - old_offset > max_read:
-        old_offset = max(0, size - max_read)
-
-    with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        f.seek(old_offset)
-        text = f.read()
-
-    state = {
-        "path": str(path),
-        "offset": size,
-        "size": size,
-        "updated_at": now_str()
-    }
-    state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    return text
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        offset = max(0, int(state.get("offset", 0)))
+    except (FileNotFoundError, ValueError, TypeError, AttributeError):
+        state, offset = {}, 0
+    with path.open("rb") as stream:
+        size = stream.seek(0, os.SEEK_END)
+        anchor = state.get("anchor")
+        if offset > size or (offset and anchor and log_anchor(stream, offset) != anchor):
+            backup = path.with_suffix(".bak.log")
+            recovered = False
+            if anchor and backup.is_file():
+                with backup.open("rb") as old:
+                    old_size = old.seek(0, os.SEEK_END)
+                    if old_size >= offset and log_anchor(old, offset) == anchor:
+                        consume_log_snapshot(path, old, offset, old_size, label, consume)
+                        recovered = True
+                        if stop_requested():
+                            return
+            decision_log({"label": label, "decision": "log_rotated", "matched_backup": recovered})
+            offset = 0
+            save_log_offset(path, stream, 0, size)
+        consume_log_snapshot(path, stream, offset, size, label, consume)
 
 
 def resolve_agent_owned_path(value, default_name):
@@ -2056,6 +2092,13 @@ def check_expected_tasks(label, path, rec, payload):
     if not cfg.get("enable_expected_tasks") or not rec or rec.get("status") != "completed":
         return
     try:
+        ids = set(payload.get("finished_tasks") or [])
+        completed = set(rec.get("completed_ids") or [])
+        if ids and ids != completed:
+            decision_log({"label": label, "occurrence": rec.get("occurrence"),
+                          "decision": "expected_tasks_unverified", "reason": "completion_id_mismatch",
+                          "missing_ids": sorted(ids - completed), "extra_ids": sorted(completed - ids)})
+            return
         missing = expected_tasks.missing_tasks(cfg, label, path, rec, payload)
         if not missing:
             return
@@ -2074,8 +2117,10 @@ def check_expected_tasks(label, path, rec, payload):
         run_diagnostics.record_exception("expected_tasks", exc)
 
 
-def process_log_text(label,path,text,backfill_only=False):
+def process_log_text(label,path,text,backfill_only=False,*,previous=(),following=(),defer_pending=False):
     records=parse_maa_records(text)
+    context_rows = ([{"raw": line} for line in previous] + records +
+                    [{"raw": line} for line in following])
     special_hits=find_patterns(text,SPECIAL_NOTICE_PATTERNS)
     if has_confirmed_subtask(records,"OfflineConfirm"):
         special_hits.append("OfflineConfirm")
@@ -2098,7 +2143,7 @@ def process_log_text(label,path,text,backfill_only=False):
                 check_expected_tasks(label, path, rec, record.get("payload"))
         context=None; d=None
         if cb in {"InternalError","InitFailed","TaskChainError","TaskChainStopped","SubTaskError","SubTaskStopped"}:
-            context=_context_for_record(records,i)
+            context=_context_for_record(context_rows,i+len(previous))
             d=diagnose_maa_event(context,cb,chain)
             if cb in {"InternalError","InitFailed","TaskChainError","TaskChainStopped"} and d and d.get("mode")!="suppress":
                 mark_schedule_run_failed(label,event_dt,cb,chain,d,record.get("payload"))
@@ -2141,7 +2186,8 @@ def process_log_text(label,path,text,backfill_only=False):
                 d=diagnose_maa_event(records[last_low_error].get("raw",""),None,None)
                 if d and d.get("mode") in {"pending","pending_connection"}:
                     queue_pending_issue(label,d,None,records[last_low_error].get("time") or datetime.now())
-        evaluate_pending_issues(label)
+        if not defer_pending:
+            evaluate_pending_issues(label)
 
 
 def backfill_recent_schedule_starts():
@@ -2172,13 +2218,14 @@ def check_logs():
     labels_seen=set()
     for path in existing_logs():
         label=label_for_log_path(path); labels_seen.add(label)
-        try: text=read_new_log_text(path)
-        except Exception as e:
-            decision_log({"label":label,"path":str(path),"decision":"read_failed","error":str(e)}); continue
-        if text.strip():
-            process_log_text(label,path,text,backfill_only=False)
-        else:
-            evaluate_pending_issues(label)
+        try:
+            consume_new_log(path, label, process_log_text)
+        except OSError as exc:
+            decision_log({"label": label, "decision": "read_failed", "error": type(exc).__name__})
+            continue
+        if stop_requested():
+            return
+        evaluate_pending_issues(label)
     # Pending state still needs to age even if a log file disappears entirely.
     for state_file in GENERIC_ISSUE_DIR.glob("pending_*.json"):
         label=state_file.stem[len("pending_"):]

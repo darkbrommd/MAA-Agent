@@ -77,7 +77,7 @@ AI 分析默认关闭。要启用它，请在设置中配置 OpenAI Chat Complet
 
 ## 快速开始
 
-[v2.4.0 更新说明](docs/RELEASE_NOTES_v2.4.0.md) · 可从总览重新启动守护，守护异常退出时后台会提醒你。
+[v2.4.1 更新说明](docs/RELEASE_NOTES_v2.4.1.md) · 修复干员识别等任务产生大量日志时，可能收不到漏跑提醒的问题。
 
 先[安装并配置 MAA](https://docs.maa.plus/zh-cn/manual/install.html)，手动跑一次任务确认正常。
 
