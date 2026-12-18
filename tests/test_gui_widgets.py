@@ -7,6 +7,7 @@ the tests skip only when Tk has no usable display at all.
 
 from __future__ import annotations
 
+import gc
 import sys
 import tkinter as tk
 import unittest
@@ -47,6 +48,12 @@ def descendants(widget: tk.Misc) -> list[tk.Misc]:
 
 def labels_in(widget: tk.Misc) -> list[ttk.Label]:
     return [child for child in descendants(widget) if isinstance(child, ttk.Label)]
+
+
+def tearDownModule():
+    # Destroyed Tk widgets can retain the Tcl interpreter through cycles.
+    # Collect on the creating thread before Qt workers can trigger Python GC.
+    gc.collect()
 
 
 class TkWidgetTestCase(unittest.TestCase):
